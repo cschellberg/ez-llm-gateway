@@ -1,0 +1,524 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c1f24;
+  --muted: #5d6470;
+  --border: #d9dde3;
+  --accent: #2f5bd3;
+  --accent-hover: #2549ad;
+  --accent-text: #ffffff;
+  --focus: #2f5bd380;
+  --error-bg: #fdecec;
+  --error-text: #9b1c1c;
+  --success-bg: #e8f5ec;
+  --success-text: #1d6b37;
+  --info-bg: #eaf0fd;
+  --info-text: #1f3f8f;
+  --code-bg: #f0f2f5;
+
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --surface: #1d2026;
+    --text: #e8eaee;
+    --muted: #a0a7b3;
+    --border: #343943;
+    --accent: #6f93ff;
+    --accent-hover: #8aa7ff;
+    --accent-text: #0d1430;
+    --focus: #6f93ff80;
+    --error-bg: #3a1d1f;
+    --error-text: #ffb4b4;
+    --success-bg: #183324;
+    --success-text: #9be0b2;
+    --info-bg: #1b2747;
+    --info-text: #b5c8ff;
+    --code-bg: #262a31;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+a {
+  color: var(--accent);
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-weight: 600;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 16px;
+}
+
+.topbar nav a {
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.topbar nav a[aria-current='page'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.account-email {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main {
+  display: flex;
+  justify-content: center;
+  padding: 40px 16px;
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+h1 {
+  margin: 0 0 20px;
+  font-size: 1.5rem;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field.filter {
+  max-width: 220px;
+  margin-bottom: 16px;
+}
+
+label {
+  font-weight: 500;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  padding: 9px 11px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 16px;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button.secondary {
+  padding: 6px 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: transparent;
+  border-color: var(--border);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--code-bg);
+  border-color: var(--border);
+}
+
+.alert {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+
+.alert-error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.alert-success {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.alert-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.footer-links {
+  margin: 20px 0 0;
+  color: var(--muted);
+}
+
+code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.875rem;
+  background: var(--code-bg);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.api-key {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.api-key-label {
+  margin: 0;
+  font-weight: 500;
+}
+
+.api-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.api-key-row code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+/* --- Admin screens ---------------------------------------------------------- */
+
+.card.wide {
+  max-width: 640px;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.card-header h1 {
+  margin: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 10px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.table th {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.table td.actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+button.danger {
+  padding: 6px 12px;
+  font-weight: 500;
+  color: var(--error-text);
+  background: transparent;
+  border-color: var(--error-text);
+}
+
+button.danger:hover:not(:disabled) {
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-color: var(--error-text);
+}
+
+.button-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.button-row button.secondary {
+  padding: 10px 16px;
+}
+
+/* Errors in red text, success in green text (spec). */
+.alert-error {
+  font-weight: 500;
+}
+
+.model-details {
+  padding: 14px 16px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.model-details h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.details {
+  margin: 0;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 2px 0 10px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- LLM models editor ------------------------------------------------------- */
+
+.card.wider {
+  max-width: 960px;
+}
+
+.intro {
+  margin: -12px 0 16px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table td.cost {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.status-active {
+  color: var(--success-text);
+}
+
+textarea {
+  resize: vertical;
+}
+
+input:disabled {
+  color: var(--muted);
+  background: var(--code-bg);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.section-title {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+}
+
+.section-gap {
+  margin-bottom: 24px;
+}
+
+/* --- Chat ---------------------------------------------------------------------- */
+
+.chat-response {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 200px;
+  max-height: 55vh;
+  margin-bottom: 16px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-query {
+  align-self: flex-end;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--accent-text);
+  background: var(--accent);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-answer {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.chat-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-model {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chat-form {
+  gap: 8px;
+}
+
+/* --- Dashboard ----------------------------------------------------------------- */
+
+.table th.num,
+.table td.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table td.failed {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.table td.nowrap {
+  white-space: nowrap;
+}
+
+.errors-section {
+  margin-top: 32px;
+  scroll-margin-top: 16px;
+}
+
+.errors-section h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.table td.error-message {
+  font-size: 0.875rem;
+}

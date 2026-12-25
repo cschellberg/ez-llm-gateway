@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ez-llm-gateway"
+dynamic = ["version"]
+description = "A simple, unified gateway for interacting with large language models."
+readme = "README.md"
+requires-python = ">=3.11"
+# authors = [{ name = "Your Name", email = "you@example.com" }]
+# license = "MIT"
+# license-files = ["LICENSE"]
+keywords = ["llm", "gateway", "fastapi", "sqlalchemy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Framework :: FastAPI",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "SQLAlchemy>=2.0",
+    "pwdlib[argon2]>=0.2",
+    "langchain-openai>=1.0",
+    "langgraph>=1.0",
+    "langgraph-checkpoint-sqlite>=3.0",
+]
+
+[project.optional-dependencies]
+postgresql = ["psycopg[binary]>=3.1"]
+mysql = ["pymysql>=1.1"]
+dev = ["pytest>=8.0", "build", "twine"]
+
+# [project.urls]
+# Homepage = "https://github.com/<you>/ez-llm-gateway"
+
+[tool.hatch.version]
+path = "src/ez_llm_gateway/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ez_llm_gateway"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ez_llm_gateway", "tests", "scripts", "README.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
