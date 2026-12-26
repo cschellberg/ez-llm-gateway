@@ -49,13 +49,14 @@ that the screen is admin only (the backend also rejects their requests).
   key for that model and click **Save**, or **Cancel** to go back to the list. Errors (for example, the model is already in the gateway)
   appear in red; a successful save shows “Model successfully saved to gateway.” in green.
 
-The models come from the backend's `llm_models` table, which the backend fills from an LLM. If the
-dropdown is empty, check that `LLM_API_KEY` is set in the backend's `env/.env`.
+The models come from the backend's `llm_models` table, which the backend fills from its
+`init_files/llm_models.json` when the table is empty. If the dropdown is empty, check the backend's log
+for an import error.
 
 ### LLM model editor (admin only)
 
-Shown in the header as **LLM models** when the admin is signed in. Use it to correct information
-the LLM got wrong.
+Shown in the header as **LLM models** when the admin is signed in. Use it to maintain the
+models.
 
 - **LLM models** (`/admin/llm-models`): a table of every model in the backend's `llm_models` table
   (active and inactive) with its types, status, and input, output and reasoning cost per 1M tokens (“—” if unknown), and an **Edit** button per model.
@@ -68,6 +69,12 @@ the LLM got wrong.
   Every row also has a **Delete** button: it asks "Delete permanently?" in the row, and **Yes,
   delete** removes the model from `llm_models` (**Cancel** keeps it). A model that is in the gateway
   must be removed from the gateway first.
+  **Export** saves every model, whatever the **Type** filter shows, to
+  `model_exports/llm_models_<timestamp>.json` in the backend's folder and shows the file name.
+  **Import** opens a file dialog for a JSON file in that same format, such as an export or the
+  backend's `llm_models.json`. Models whose name is new are added, models that already exist are
+  updated, and models that aren't in the file stay as they are. If any entry is invalid, nothing is
+  imported and the errors are shown.
 - **Edit LLM model** (`/admin/llm-models/<id>`): all fields of the model (the ID is read only). Tick
   every type of output the model can produce under **Types** (at least one). Input and output
   cost are numbers in USD per 1M tokens (0 for a new model); leave one empty if it's unknown or the model isn't priced

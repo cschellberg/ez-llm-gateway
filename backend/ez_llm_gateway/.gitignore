@@ -5,6 +5,9 @@ email/
 # Images, audio and video generated in chats
 media/
 
+# JSON exports of the llm_models table
+model_exports/
+
 # Local SQLite databases
 db/*
 !db/.gitkeep

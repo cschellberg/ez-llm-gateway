@@ -100,15 +100,15 @@ switch -Regex ($DbType) {
     default { throw "Unsupported database type: $DbType" }
 }
 
-# --- LLM for model data -------------------------------------------------------
+# --- LLM for classifying queries ----------------------------------------------
 Write-Host ""
-Write-Host "--- LLM used to fill the llm_models table ---"
+Write-Host "--- LLM used to classify chat queries ---"
 Write-Host "Any model on an OpenAI-compatible endpoint works; the default is the free tier of Gemini."
 Write-Host "Get a free Gemini API key at https://aistudio.google.com/apikey"
 $LlmModel  = Read-Answer "LLM model" "gemini-3-flash-preview"
 $LlmApiKey = Read-Secret "LLM API key"
 if ([string]::IsNullOrWhiteSpace($LlmApiKey)) {
-    Write-Host "No API key entered. The llm_models table won't be filled until LLM_API_KEY is set in env\.env."
+    Write-Host "No API key entered. Every chat query is treated as text until LLM_API_KEY is set in env\.env."
 }
 
 # --- Write env\.env -----------------------------------------------------------

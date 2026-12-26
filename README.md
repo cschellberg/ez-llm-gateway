@@ -16,7 +16,7 @@ The repository has two parts:
 - **Accounts and API keys**: users register themselves; every request carries an API key
   (`Authorization: Bearer <api_key>`). The admin is created by the installer and must replace a
   temporary password on first login.
-- **LLM model catalog** (`llm_models`): filled once from an LLM as a head start when the table is
+- **LLM model catalog** (`llm_models`): imported from `init_files/llm_models.json` when the table is
   empty, then maintained by the admin (add, edit, delete, filter by type). Each model has a type
   (text, image, audio, video), a status, and input and output costs in USD per 1M tokens.
 - **Gateway models**: the admin chooses which catalog models the gateway offers and stores the
@@ -48,7 +48,8 @@ ez-llm-gateway/
 ├── README.md                    # this file
 ├── backend/
 │   └── ez_llm_gateway/          # backend project root (run backend commands here)
-│       ├── src/ez_llm_gateway/  # the Python package (controllers, db, graph, cron, ...)
+│       ├── src/ez_llm_gateway/  # the Python package (controllers, db, graph, ...)
+│       ├── init_files/          # llm_models.json, the initial models
 │       ├── scripts/             # install.sh / install.ps1
 │       ├── techspecs/           # the specifications the project is built from
 │       ├── docs/openapi.json    # OpenAPI description of the API
@@ -64,8 +65,8 @@ ez-llm-gateway/
 Requirements: **Python 3.11+** and **Node.js 20.19+ (or 22.12+)**.
 
 **1. Install the backend.** The installer creates a virtual environment, asks for the admin email,
-host and port, database and the LLM key used for the initial model list, writes `env/.env`, and
-creates the database and the admin user.
+host and port, database and the LLM key used to classify chat queries, writes `env/.env`, creates
+the database, imports the initial LLM models and creates the admin user.
 
 ```bash
 cd backend/ez_llm_gateway

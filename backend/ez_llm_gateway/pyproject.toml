@@ -45,8 +45,12 @@ path = "src/ez_llm_gateway/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ez_llm_gateway"]
 
+# The initial models, read from here when the app home has no init_files/llm_models.json.
+[tool.hatch.build.targets.wheel.force-include]
+"init_files/llm_models.json" = "ez_llm_gateway/init_files/llm_models.json"
+
 [tool.hatch.build.targets.sdist]
-include = ["src/ez_llm_gateway", "tests", "scripts", "README.md", "pyproject.toml"]
+include = ["src/ez_llm_gateway", "init_files", "tests", "scripts", "README.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -33,19 +33,29 @@ const FIELD_LABELS: Record<string, string> = {
   model_api_key: 'API key',
 }
 
+// Validation issues shown at most; an imported file can have hundreds.
+const MAX_ISSUES = 5
+
 // FastAPI returns `detail` as a string, or as a list of validation issues.
 function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail
   if (typeof detail === 'string') return detail
   if (Array.isArray(detail)) {
-    return (detail as ValidationIssue[])
+    const issues = detail as ValidationIssue[]
+    const shown = issues
+      .slice(0, MAX_ISSUES)
       .map((issue) => {
-        const field = String(issue.loc?.[issue.loc.length - 1] ?? '')
-        const label = FIELD_LABELS[field] ?? field
+        // In a list of models (the import) the location is ['body', <index>, <field>, ...].
+        const index = issue.loc?.[1]
+        const inList = typeof index === 'number'
+        const field = String((inList ? issue.loc?.[2] : issue.loc?.[issue.loc.length - 1]) ?? '')
+        const fieldLabel = FIELD_LABELS[field] ?? field
+        const label = inList ? [`Entry ${index + 1}`, fieldLabel].filter(Boolean).join(', ') : fieldLabel
         const msg = (issue.msg ?? 'is invalid').replace(/^Value error, /, '')
         return label ? `${label}: ${msg}` : msg
       })
       .join('. ')
+    return issues.length > MAX_ISSUES ? `${shown}. And ${issues.length - MAX_ISSUES} more.` : shown
   }
   if (status >= 500) return 'The server had a problem. Please try again.'
   return `Request failed (${status}).`
@@ -182,6 +192,26 @@ export function updateLlmModel(apiKey: string, id: number, model: LlmModelUpdate
 /** Delete an LLM model (409 if it is still in the gateway). */
 export function deleteLlmModel(apiKey: string, id: number) {
   return send<void>('DELETE', `/llm-models/${id}`, undefined, apiKey)
+}
+
+/** Write all LLM models to a new timestamped JSON file in the backend's model_exports folder. */
+export function exportLlmModels(apiKey: string) {
+  return send<{ file_name: string; exported: number }>('POST', '/llm-models/export', undefined, apiKey)
+}
+
+/**
+ * Add or update LLM models from the contents of an export file, matched by model name. The backend
+ * validates the entries; if any is invalid, nothing is imported.
+ */
+export function importLlmModels(apiKey: string, fileText: string) {
+  let models: unknown
+  try {
+    models = JSON.parse(fileText)
+  } catch {
+    throw new Error("The file isn't valid JSON.")
+  }
+  if (!Array.isArray(models)) throw new Error('The file must contain a list of models, like an exported file.')
+  return send<{ added: number; updated: number }>('POST', '/llm-models/import', models, apiKey)
 }
 
 // --- Chat ----------------------------------------------------------------------

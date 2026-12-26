@@ -8,8 +8,8 @@ This is the backend of EZ LLM Gateway: FastAPI, Pydantic (settings) and SQLAlche
 come from the specs in `techspecs/`, starting with `general_instructions.md`. Build only what a spec
 or the user asks for. The app is deliberately minimal right now: it creates the database, connects to
 it, exposes `GET /health`, implements the authorization spec (`techspecs/authorization.md`), and
-fills an empty `llm_models` table once (`techspecs/llm_data_init.md`, changed by the user to use the
-database instead of a JSON file and to run only while the table is empty, with no schedule), and manages gateway models (`techspecs/llm_gateway_models.md`).
+fills an empty `llm_models` table from `init_files/llm_models.json` (the user replaced the LLM call
+of `techspecs/llm_data_init.md` with this file), and manages gateway models (`techspecs/llm_gateway_models.md`).
 Routing requests to LLM providers hasn't
 been requested yet, so don't add it speculatively.
 
@@ -32,7 +32,6 @@ python src/main.py                      # run server on HOST/PORT from env/.env 
 python src/main.py --reload --port 9000 # CLI flags override the config for one run
 uvicorn ez_llm_gateway.app:app --reload          # alternative entry point
 python -m ez_llm_gateway.export_openapi        # regenerate docs/openapi.json (Swagger)
-python -m ez_llm_gateway.cron.llm_data_job      # fill llm_models now (only if it's empty)
 pytest                                  # the one test: tests/test_db_connectivity.py
 pytest tests/test_db_connectivity.py::test_database_connectivity
 python -m build && python -m twine check dist/*  # build and validate the PyPI package
@@ -75,20 +74,13 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `require_admin`. The admin is created only by `python -m ez_llm_gateway.install` (called by both
   installers). It writes the temporary password to `<app home>/email/<email>.txt`, and that file is
   deleted when the password is changed. Only the admin gets this file.
-- **LLM data** (`cron/`): `cron/llm_data_job.py` asks an LLM for a list of online models
-  (fields fixed by the spec, enforced with a Pydantic schema through LangChain's
-  `with_structured_output(..., method="json_schema")`). It calls `ChatOpenAI` with `LLM_BASE_URL`,
-  which defaults to Gemini's OpenAI-compatible endpoint, so any OpenAI-compatible provider works.
-  Results are merged into the `llm_models` table (`LLMModel` in `db/models.py`) by
-  `db/llm_models.merge_llm_models`, keyed on the unique `model_name`. The user's rule: new models
-  are inserted; existing rows are never otherwise changed, except that status goes from active to
-  inactive when the new list says inactive (no deletes, no reactivation). A failed generation writes
-  nothing. A run is aborted after `REFRESH_TIMEOUT_SECONDS` (180): the LLM call runs in a daemon
-  thread and its late result is discarded; `ChatOpenAI` also has `timeout=180`, `max_retries=0`.
-  A lock prevents overlapping runs. The user wants the LLM only as a one-time head start: the app
-  lifespan calls `start_initial_fill()` after `init_db()`, which runs the fill in a daemon thread
-  only if `llm_models` is empty. There is deliberately no scheduler; the admin maintains the
-  models afterwards.
+- **LLM data** (`initial_models.py`): `import_initial_models()` fills `llm_models` from
+  `init_files/llm_models.json` (in the app home, else the copy the wheel ships through hatch
+  `force-include`), only while the table is empty. Called by `install.py` and by the app lifespan after
+  `init_db()`. The file has the `POST /llm-models/export` format and is validated with
+  `LLMModelUpdate`, so keep those in step when fields change. All or nothing; errors are logged and
+  the app carries on. The user removed the earlier LLM-generated fill, so don't bring it back; the
+  admin maintains the models afterwards. `LLM_MODEL`/`LLM_API_KEY` remain for the chat graph.
 - **Model types**: `llm_models.model_types` is a JSON list of every output type the model can produce
   (at least one; validated and ordered by `LLMModel`). Assign a new list, never change it in place.
   In the chat graph and `/chat` response, `model_type` (singular) is the one type being answered with.
@@ -96,7 +88,9 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `GET /llm-models` (admin) lists all rows by name; `GET /llm-models/active` (any user via
   `get_current_user`, not cached) lists active rows by name;
   `POST /llm-models` (add; `409` on a duplicate `model_name`), `DELETE /llm-models/{id}` (`409` while
-  the model is in the gateway), `GET /llm-models/{id}` and
+  the model is in the gateway), `POST /llm-models/export` (writes all models without `id` to a
+  timestamped JSON file in `<app home>/model_exports/`, `MODEL_EXPORTS_DIR`), `POST /llm-models/import` (list in that format; upsert by
+  `model_name`, never deletes, all or nothing), `GET /llm-models/{id}` and
   `PUT /llm-models/{id}` (full replace of the editable fields, `409` on a
   duplicate `model_name`) are `require_admin`. `/active` is declared before `/{model_id}`, so keep
   that order. Edits invalidate the gateway list cache through the ORM events.
@@ -106,7 +100,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `POST` (active models only, by `model_name`) and `DELETE /{model_name:path}` for `require_admin`.
   The joined list is cached in memory in `db/gateway_models.py`. SQLAlchemy `Session` events
   (`after_flush` + `after_commit`) clear it whenever any committed ORM change touches a `GatewayModel`
-  or `LLMModel` row, including from the cron job. Core/bulk statements bypass these events, so change
+  or `LLMModel` row. Core/bulk statements bypass these events, so change
   those tables through the ORM. `init_db()` imports the module so the listeners are registered.
 - **Chat state graph** (`graph/`, `controllers/chat.py`, `techspecs/state_graph.md`): LangGraph
   `START -> classify -> respond -> END`, compiled once in the app lifespan with a `SqliteSaver` on
@@ -124,7 +118,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   SQLite), and the LLM model and API key. They write `env/.env` with the keys `HOST`, `PORT`,
   `DATABASE_URL`, `DATABASE_ECHO`, `LLM_MODEL`, `LLM_API_KEY`
   (the admin email is deliberately not stored), then run
-  `python -m ez_llm_gateway.install --admin-email <email>` (database + admin) and optionally
+  `python -m ez_llm_gateway.install --admin-email <email>` (database + model import + admin) and optionally
   pytest. When adding a setting, update
   `Settings`, both installers, and the README's `.env` example together. Keep `install.ps1` pure ASCII
   (PowerShell 5.1 reads BOM-less files as ANSI), and write `.env` without a BOM.

@@ -508,7 +508,7 @@
           "llm models"
         ],
         "summary": "Add Model",
-        "description": "Add a model to llm_models (the admin maintains the list after the initial LLM fill).",
+        "description": "Add a model to llm_models (the admin maintains the list after the initial import).",
         "operationId": "add_model_llm_models_post",
         "requestBody": {
           "content": {
@@ -527,6 +527,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LLMModelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/llm-models/export": {
+      "post": {
+        "tags": [
+          "llm models"
+        ],
+        "summary": "Export Models",
+        "description": "Write every model (active and inactive, sorted by name) to a new JSON file in <app home>/model_exports.\n\nThe file is a list of models with the fields that POST /llm-models accepts, so without the id.",
+        "operationId": "export_models_llm_models_export_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMModelExportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/llm-models/import": {
+      "post": {
+        "tags": [
+          "llm models"
+        ],
+        "summary": "Import Models",
+        "description": "Add or update models from a list in the format of an export file, matched by model_name.\n\nA cost left out of the list is 0 for a new model and stays as it is for an existing one. Models that\naren't in the list are left alone. If any entry is invalid, nothing is imported.",
+        "operationId": "import_models_llm_models_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/LLMModelUpdate"
+                },
+                "type": "array",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMModelImportResponse"
                 }
               }
             }
@@ -632,7 +710,7 @@
           "llm models"
         ],
         "summary": "Update Model",
-        "description": "Replace the editable fields of one llm_models record, e.g. to correct what the LLM returned.",
+        "description": "Replace the editable fields of one llm_models record, e.g. to correct a price.",
         "operationId": "update_model_llm_models__model_id__put",
         "security": [
           {
@@ -1125,6 +1203,44 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LLMModelExportResponse": {
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "exported": {
+            "type": "integer",
+            "title": "Exported",
+            "description": "Number of models in the file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_name",
+          "exported"
+        ],
+        "title": "LLMModelExportResponse"
+      },
+      "LLMModelImportResponse": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated",
+            "description": "Number of models in the file that already existed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "updated"
+        ],
+        "title": "LLMModelImportResponse"
       },
       "LLMModelResponse": {
         "properties": {

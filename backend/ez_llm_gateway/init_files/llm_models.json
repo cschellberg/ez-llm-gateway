@@ -1,0 +1,458 @@
+[
+  {
+    "model_name": "claude-haiku-5-5",
+    "model_description": "Anthropic's fastest model, providing near-instant responses for high-volume tasks with improved intelligence.",
+    "model_url": "https://docs.anthropic.com/en/docs/about-claude/models",
+    "input_cost": 0.25,
+    "output_cost": 1.25,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "claude-opus-5-6",
+    "model_description": "Anthropic's high-end model for complex analysis and creative writing, known for its human-like responses.",
+    "model_url": "https://docs.anthropic.com/en/docs/about-claude/models",
+    "input_cost": 15.0,
+    "output_cost": 75.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "claude-sonnet-5-6",
+    "model_description": "Anthropic's most advanced model, outperforming others in coding, reasoning, and nuanced instruction following.",
+    "model_url": "https://docs.anthropic.com/en/docs/about-claude/models",
+    "input_cost": 3.0,
+    "output_cost": 15.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "codestral-latest",
+    "model_description": "Mistral AI's specialized model for code generation and completion across 80+ programming languages.",
+    "model_url": "https://docs.mistral.ai/getting-started/models/",
+    "input_cost": 0.2,
+    "output_cost": 0.6,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "command-r",
+    "model_description": "A smaller version of Command R+ designed for high-throughput RAG workflows.",
+    "model_url": "https://docs.cohere.com/docs/models",
+    "input_cost": 0.5,
+    "output_cost": 1.5,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "command-r-plus",
+    "model_description": "Cohere's scalable model optimized for Retrieval Augmented Generation (RAG) and tool use.",
+    "model_url": "https://docs.cohere.com/docs/models",
+    "input_cost": 3.0,
+    "output_cost": 15.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "dall-e-3",
+    "model_description": "OpenAI's advanced image generation model that follows complex prompts with high fidelity.",
+    "model_url": "https://platform.openai.com/docs/models/dall-e",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "image"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "deepseek-chat",
+    "model_description": "DeepSeek's highly competitive LLM known for strong performance in coding and math at a low price.",
+    "model_url": "https://api-docs.deepseek.com/",
+    "input_cost": 0.14,
+    "output_cost": 0.28,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "deepseek-coder",
+    "model_description": "Specialized version of DeepSeek optimized for software engineering and technical reasoning.",
+    "model_url": "https://api-docs.deepseek.com/",
+    "input_cost": 0.14,
+    "output_cost": 0.28,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "dream-machine",
+    "model_description": "Luma AI's high-speed video generator capable of creating realistic 5-second clips.",
+    "model_url": "https://lumalabs.ai/dream-machine/api",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "video"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "eleven_multilingual_v2",
+    "model_description": "ElevenLabs' premier speech synthesis model supporting 29 languages with high emotional range.",
+    "model_url": "https://elevenlabs.io/docs/api-reference",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "audio"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "eleven_turbo_v2_5",
+    "model_description": "ElevenLabs' lowest latency model for real-time conversational AI and gaming.",
+    "model_url": "https://elevenlabs.io/docs/api-reference",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "audio"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "flux-1-pro",
+    "model_description": "Black Forest Labs' state-of-the-art image model known for exceptional detail and text rendering.",
+    "model_url": "https://docs.bfl.ml/",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "image"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.1-flash-image",
+    "model_description": "gemini-3.1-flash-image (also known as Nano Banana 2) is Google’s mainstream, general-purpose image-generation and conversational editing model, released into General Availability on May 28, 2026 to balance image quality, consistency, and speed. Unlike the fixed-1K Lite tier, it scales across 0.5K, 1K, 2K, and 4K resolutions and 14 aspect ratios (billed per output token from roughly $0.045 at 0.5K up to $0.151 at 4K), accepts text, image, video, and PDF inputs with a 131K context window, and adds key features like real-time Google Search and Image Search grounding, multi-reference consistency for up to 4 characters and 10 objects, improved internationalized text rendering, and C2PA Content Credentials—making it the go-to choice for developer workflows that need higher resolutions and web-grounded accuracy without stepping up to the cost of the top-tier Nano Banana 3 model.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.5,
+    "output_cost": 60.0,
+    "text_reason_output_cost": 3.0,
+    "model_types": [
+      "image"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.1-flash-lite-image",
+    "model_description": "(also known as Nano Banana 2 Lite) is Google’s fastest, lowest-cost image-generation model, released into General Availability in June 2026 and built for high-volume workloads and rapid iteration. Delivering sub-2 second latency at $0.0336 per image, it accepts text, image, video, and PDF inputs to produce fixed 1K-resolution images across 14 aspect ratios (with multi-turn editing, interleaved text-and-image output, and built-in SynthID/C2PA watermarking), while trading off advanced features like 2K/4K resolution, audio handling, SVG export, function calling, and Google Search grounding to maximize speed and cost efficiency.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.25,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 1.5,
+    "model_types": [
+      "image"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.5-flash",
+    "model_description": "Google's lightweight, high-speed model optimized for efficiency and low latency across text and vision.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.075,
+    "output_cost": 0.3,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.5-flash-lite",
+    "model_description": "Built for fast, focused tasks, it features upgraded agentic capabilities and works particularly well as a subagent in complex, multi-agent workflows. It is also well-suited for low-latency chat, document summarization, RAG, and high-volume automation.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.8-flash-lite-tts",
+    "model_description": "Fast, lower-cost TTS model built for high-throughput production workloads, read-aloud UIs, and voice-agent cascades across 101 languages.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.25,
+    "output_cost": 3.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "audio"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gemini-3.8-flash-tts",
+    "model_description": "(Gemini 3.8 Flash TTS) — Flagship creative TTS model for studio-grade fidelity, expressive acting, multi-speaker dialogue, and regional accents across 130 languages.",
+    "model_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+    "input_cost": 0.25,
+    "output_cost": 4.5,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "audio"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gen-2",
+    "model_description": "Runway's classic text-to-video model that pioneered high-quality AI cinematography.",
+    "model_url": "https://dev.runwayml.com/",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "video"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gen-3-alpha",
+    "model_description": "Runway's high-fidelity video generation model with precise temporal control and photorealism.",
+    "model_url": "https://dev.runwayml.com/",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "video"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gpt-3.5-turbo",
+    "model_description": "Legacy fast and inexpensive model suitable for basic chat and text generation tasks.",
+    "model_url": "https://platform.openai.com/docs/models/gpt-3-5-turbo",
+    "input_cost": 0.5,
+    "output_cost": 1.5,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gpt-4-0314",
+    "model_description": "The original version of GPT-4 released in March 2023, now deprecated.",
+    "model_url": "https://platform.openai.com/docs/models/gpt-4",
+    "input_cost": 30.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "inactive"
+  },
+  {
+    "model_name": "gpt-4-turbo",
+    "model_description": "Previous generation high-intelligence model with a large context window and knowledge up to late 2023.",
+    "model_url": "https://platform.openai.com/docs/models/gpt-4-and-gpt-4-turbo",
+    "input_cost": 10.0,
+    "output_cost": 30.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gpt-4o",
+    "model_description": "OpenAI's flagship multimodal model, balancing high intelligence and speed for complex reasoning and real-time interaction.",
+    "model_url": "https://platform.openai.com/docs/models/gpt-4o",
+    "input_cost": 2.5,
+    "output_cost": 10.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "gpt-4o-mini",
+    "model_description": "OpenAI's highly efficient small model designed for low-cost, high-latency tasks and simple automation.",
+    "model_url": "https://platform.openai.com/docs/models/gpt-4o-mini",
+    "input_cost": 0.15,
+    "output_cost": 0.6,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "grok-beta",
+    "model_description": "xAI's frontier model with real-time access to X (formerly Twitter) data for current events.",
+    "model_url": "https://docs.x.ai/",
+    "input_cost": 5.0,
+    "output_cost": 15.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "imagen-3",
+    "model_description": "Google's latest high-quality image generation model with improved prompt adherence and photorealism.",
+    "model_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/image/overview",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "image"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "kling-v1",
+    "model_description": "High-end video generation model capable of producing long-duration, high-frame-rate clips.",
+    "model_url": "https://klingai.com/",
+    "input_cost": 0.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "video"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "llama-3.1-405b-instruct",
+    "model_description": "Meta's largest open-weights model, offered via hosted APIs for frontier-level reasoning and synthetic data generation.",
+    "model_url": "https://llama.meta.com/",
+    "input_cost": 5.0,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "llama-3.1-70b-instruct",
+    "model_description": "Meta's mid-sized model balancing high performance with faster inference speeds.",
+    "model_url": "https://llama.meta.com/",
+    "input_cost": 0.6,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "llama-3.2-11b-vision-instruct",
+    "model_description": "Meta's lightweight vision model capable of image understanding and reasoning.",
+    "model_url": "https://llama.meta.com/",
+    "input_cost": 0.18,
+    "output_cost": 0.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "mistral-large-latest",
+    "model_description": "Mistral AI's top-tier model with multilingual capabilities and strong reasoning for enterprise tasks.",
+    "model_url": "https://docs.mistral.ai/getting-started/models/",
+    "input_cost": 2.0,
+    "output_cost": 6.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "mistral-small-latest",
+    "model_description": "A cost-efficient, fast model from Mistral AI suitable for classification and summarization.",
+    "model_url": "https://docs.mistral.ai/getting-started/models/",
+    "input_cost": 0.2,
+    "output_cost": 0.6,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "o1-mini",
+    "model_description": "A faster, cheaper version of the o1 reasoning model optimized for coding and technical tasks.",
+    "model_url": "https://platform.openai.com/docs/models/o1",
+    "input_cost": 3.0,
+    "output_cost": 12.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "o1-preview",
+    "model_description": "OpenAI's reasoning model trained with reinforcement learning for complex scientific and mathematical problem solving.",
+    "model_url": "https://platform.openai.com/docs/models/o1",
+    "input_cost": 15.0,
+    "output_cost": 60.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "pixtral-12b-2409",
+    "model_description": "Mistral AI's first vision-language model capable of processing images and text natively.",
+    "model_url": "https://docs.mistral.ai/getting-started/models/",
+    "input_cost": 0.1,
+    "output_cost": 0.1,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  },
+  {
+    "model_name": "qwen-max",
+    "model_description": "Alibaba Cloud's most powerful model, excelling in Chinese and English reasoning and math.",
+    "model_url": "https://www.alibabacloud.com/help/en/model-studio/",
+    "input_cost": 20.0,
+    "output_cost": 20.0,
+    "text_reason_output_cost": 0.0,
+    "model_types": [
+      "text"
+    ],
+    "status": "active"
+  }
+]

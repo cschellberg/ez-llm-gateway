@@ -34,6 +34,8 @@ DEFAULT_SQLITE_PATH = APP_HOME / "db" / "ez_llm_gateway.db"
 CHECKPOINT_DB_PATH = APP_HOME / "db" / "checkpoints.sqlite"
 # Images, audio and video generated in chats, one folder per user.
 MEDIA_DIR = APP_HOME / "media"
+# JSON exports of the llm_models table, one timestamped file per export.
+MODEL_EXPORTS_DIR = APP_HOME / "model_exports"
 
 # Gemini's OpenAI-compatible endpoint; any OpenAI-compatible endpoint works.
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -49,7 +51,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"
     database_echo: bool = False
 
-    # LLM used to fill the llm_models table (via an OpenAI-compatible endpoint)
+    # LLM the chat uses to classify queries and write speech scripts (via an OpenAI-compatible endpoint)
     llm_model: str = DEFAULT_LLM_MODEL
     llm_api_key: str | None = None
     llm_base_url: str = GEMINI_OPENAI_BASE_URL

@@ -17,19 +17,19 @@ from ez_llm_gateway.controllers.chat import router as chat_router
 from ez_llm_gateway.controllers.gateway_models import router as gateway_models_router
 from ez_llm_gateway.controllers.health_controller import router as health_router
 from ez_llm_gateway.controllers.llm_models import router as llm_models_router
-from ez_llm_gateway.cron.llm_data_job import start_initial_fill
 from ez_llm_gateway.db import init_db
 from ez_llm_gateway.graph.state_graph import build_chat_graph
+from ez_llm_gateway.initial_models import import_initial_models
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    import_initial_models()  # only if llm_models is empty
     # Chat session memory: LangGraph checkpoints in their own SQLite file.
     CHECKPOINT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     checkpoint_conn = sqlite3.connect(CHECKPOINT_DB_PATH, check_same_thread=False)  # SqliteSaver locks
     app.state.chat_graph = build_chat_graph(SqliteSaver(checkpoint_conn))
-    start_initial_fill()  # one-time head start for an empty llm_models table
     try:
         yield
     finally:

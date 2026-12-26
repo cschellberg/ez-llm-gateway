@@ -11,6 +11,8 @@ ez_llm_gateway/
 ├── email/                   # admin's temporary password file (git-ignored)
 ├── docs/openapi.json        # OpenAPI (Swagger) description of the API
 ├── env/                     # .env with secrets (git-ignored)
+├── init_files/llm_models.json  # Models imported into an empty llm_models table
+├── model_exports/           # JSON exports of llm_models (created by the first export)
 ├── scripts/
 │   ├── install.sh           # Unix / macOS / Git Bash installer
 │   └── install.ps1          # Windows PowerShell installer
@@ -21,7 +23,7 @@ ez_llm_gateway/
 │       ├── controllers/     # API endpoints (health, authorization, gateway_models, llm_models)
 │       ├── auth.py          # Password hashing, API keys, auth dependencies
 │       ├── install.py       # First-install steps: database + admin user
-│       ├── cron/            # One-time LLM data fill of an empty llm_models table
+│       ├── initial_models.py  # Fills an empty llm_models table from init_files/llm_models.json
 │       ├── graph/           # LangGraph chat state graph and provider endpoints
 │       ├── pricing.py       # Cheapest-first selection by input/output cost
 │       ├── config.py        # Settings loaded from env/.env
@@ -68,8 +70,8 @@ as an environment variable, for example `DATABASE_URL` or `PORT`.
 The installer creates a virtual environment in `.venv` and installs the package in editable mode
 with its development tools. It then asks for the administrator's email address, the backend host
 and port (defaults `127.0.0.1` and `8080`), a few questions about the database, and the LLM model
-and API key used to build the LLM data file (see [LLM data](#llm-data)). It writes the answers to
-`env/.env`, and creates the database and the admin user (see [Authorization](#authorization)).
+and API key used to classify chat queries (see [Chat](#chat-state-graph)). It writes the answers to
+`env/.env`, creates the database, imports the LLM models (see [LLM data](#llm-data)) and creates the admin user (see [Authorization](#authorization)).
 **Press Enter to accept the defaults.** The default is a SQLite database stored at
 `db/ez_llm_gateway.db`. PostgreSQL and MySQL also work. If you pick one of them, the installer
 installs its driver and creates the database on the server if it doesn't exist yet.
@@ -260,43 +262,34 @@ an `id` plus:
 | `model_types` | List of every output type the model can produce, at least one of `text`, `image`, `audio` and `video`, e.g. `["text", "image"]` |
 | `status` | `active` or `inactive` (deprecated or retired) |
 
-The list is produced by an LLM, called with LangChain through an OpenAI-compatible endpoint. By
-default this is the free tier of Google Gemini (`gemini-3-flash-preview` at
-`https://generativelanguage.googleapis.com/v1beta/openai/`). Get a free API key at
-<https://aistudio.google.com/apikey> and set `LLM_API_KEY` in `env/.env`. To use another
-OpenAI-compatible provider, set `LLM_MODEL`, `LLM_API_KEY` and `LLM_BASE_URL`.
+The models come from `init_files/llm_models.json`, a list of models with the fields above. It is
+imported by the installer, and also when the backend starts, but only while the `llm_models` table is
+empty. From then on the admin maintains the models (the LLM models screen and `PUT /llm-models/{id}`).
+The installed pip package has its own copy of the file, used when the app home has no
+`init_files/llm_models.json`.
 
-The content comes from the model's own knowledge, not a live web search. Check model names and
-especially the costs against the providers' pricing pages before relying on them.
+To change the models a new installation starts with, replace the file with one written by
+`POST /llm-models/export` (the **Export** button). If the file is missing or invalid, the error is
+logged, nothing is imported and the app carries on; the next start tries again.
 
-**When it runs:** only once, as a head start. When the backend starts and the `llm_models` table
-is empty, it asks the LLM for a list in the background (the server is available right away) and
-stores it. Once the table has models, the LLM is never asked again; the admin maintains the models
-from then on (the LLM models screen and `PUT /llm-models/{id}`). There is no scheduled refresh.
+Check the costs against the providers' pricing pages before relying on them.
 
-A run is aborted if it takes longer than 3 minutes. **Endpoints:**
+**Endpoints:**
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
 | `GET /llm-models` | admin API key | none | All models, active and inactive, sorted by `model_name` |
 | `GET /llm-models/active` | API key | none | Active models (the ones that can be added to the gateway), sorted by `model_name` |
 | `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` (costs are numbers ≥ 0, default 0; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
+| `POST /llm-models/export` | admin API key | none | `201` with `file_name` and `exported` (number of models). Writes all models, without their `id`, to `model_exports/llm_models_<YYYYMMDD_HHMMSS_mmm>.json` (local time) in the app home |
+| `POST /llm-models/import` | admin API key | a list of models in the export format | `added` and `updated` (counts). Models are matched by `model_name`: new ones are added, existing ones updated (a cost left out keeps its value), others left alone. All or nothing: `422` if an entry is invalid, `400` if a name is repeated |
 | `GET /llm-models/{id}` | admin API key | none | One model, or `404` |
 | `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
 | `DELETE /llm-models/{id}` | admin API key | none | `204`, the row is removed; `404` if missing, `409` if the model is in the gateway (remove it there first) |
 
 Each model has `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types` and
-`status`. `PUT` is for correcting what the LLM returned and for changing a model's status; nothing
-overwrites those edits, since the LLM only fills an empty table.
-
-If a run fails or is aborted (no API key,
-provider error, empty answer, timeout), the error is logged, the table is left empty, and the app
-carries on; the next start tries again. To run it by hand (it does nothing if the table already has
-models):
-
-```bash
-python -m ez_llm_gateway.cron.llm_data_job
-```
+`status`. `PUT` is for correcting a model and for changing its status; nothing
+overwrites those edits, since the import only fills an empty table.
 
 ## Gateway models
 

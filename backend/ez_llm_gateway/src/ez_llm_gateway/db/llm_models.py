@@ -9,27 +9,29 @@ def llm_models_exist(session: Session) -> bool:
     return session.scalar(select(LLMModel.id).limit(1)) is not None
 
 
-def merge_llm_models(session: Session, models: list[dict]) -> tuple[int, int]:
-    """Store a freshly generated model list. Returns (added, deactivated).
+def add_llm_models(session: Session, models: list[dict]) -> None:
+    """Add several models in one transaction."""
+    session.add_all([LLMModel(**{**fields, "status": ModelStatus(fields["status"])}) for fields in models])
+    session.commit()
 
-    - A model whose name isn't in the table yet is inserted.
-    - An existing model is left unchanged, except that it is switched from active to
-      inactive when the new list reports it as inactive.
+
+def import_llm_models(session: Session, models: list[dict]) -> tuple[int, int]:
+    """Add the models whose name is new and update the others, in one transaction. Returns (added, updated).
+
+    Updating changes only the fields given. Models that aren't in the list are left alone.
     """
     existing = {model.model_name: model for model in session.scalars(select(LLMModel))}
-    added = deactivated = 0
-    for info in models:
-        current = existing.get(info["model_name"])
+    added = 0
+    for fields in models:
+        current = existing.get(fields["model_name"])
         if current is None:
-            current = LLMModel(**info)
-            session.add(current)
-            existing[current.model_name] = current
+            session.add(LLMModel(**fields))
             added += 1
-        elif info["status"] == ModelStatus.INACTIVE.value and current.status == ModelStatus.ACTIVE:
-            current.status = ModelStatus.INACTIVE
-            deactivated += 1
+        else:
+            for field, value in fields.items():
+                setattr(current, field, value)
     session.commit()
-    return added, deactivated
+    return added, len(models) - added
 
 
 def list_active_llm_models(session: Session) -> list[LLMModel]:

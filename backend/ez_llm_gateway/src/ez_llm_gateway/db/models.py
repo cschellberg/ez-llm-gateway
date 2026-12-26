@@ -43,7 +43,7 @@ class ModelStatus(str, enum.Enum):
 
 
 class LLMModel(Base):
-    """A commonly used online model, initially filled by the LLM data job (cron/), then maintained by the admin."""
+    """A commonly used online model, initially imported from init_files/llm_models.json, then maintained by the admin."""
 
     __tablename__ = "llm_models"
 

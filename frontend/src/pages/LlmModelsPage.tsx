@@ -1,5 +1,14 @@
-import { useEffect, useId, useState } from 'react'
-import { deleteLlmModel, errorText, listLlmModels, MODEL_TYPES, type ModelInfo, type ModelType } from '../api.ts'
+import { useEffect, useId, useRef, useState } from 'react'
+import {
+  deleteLlmModel,
+  errorText,
+  exportLlmModels,
+  importLlmModels,
+  listLlmModels,
+  MODEL_TYPES,
+  type ModelInfo,
+  type ModelType,
+} from '../api.ts'
 import { Alert } from '../components.tsx'
 import { clearNotice, currentNotice, navigate } from '../navigation.ts'
 import { formatPrice } from '../pricing.ts'
@@ -17,6 +26,9 @@ function LlmModelsList({ session }: { session: Session }) {
   // Delete takes two clicks: the first asks for confirmation in place of the buttons.
   const [confirming, setConfirming] = useState<number | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   // '' (no type selected) shows every model.
   const [typeFilter, setTypeFilter] = useState<ModelType | ''>('')
   const filterId = useId()
@@ -50,24 +62,85 @@ function LlmModelsList({ session }: { session: Session }) {
     }
   }
 
+  const exportModels = async () => {
+    setError(null)
+    setMessage(null)
+    setExporting(true)
+    try {
+      const { file_name, exported } = await exportLlmModels(session.apiKey)
+      setMessage(`Exported ${exported} ${exported === 1 ? 'model' : 'models'} to model_exports/${file_name}.`)
+    } catch (err) {
+      setError(errorText(err, 'Exporting the LLM models failed.'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const importModels = async (file: File) => {
+    setError(null)
+    setMessage(null)
+    setConfirming(null)
+    setImporting(true)
+    try {
+      const { added, updated } = await importLlmModels(session.apiKey, await file.text())
+      setMessage(`Imported ${file.name}: ${added} added, ${updated} updated.`)
+      setModels(await listLlmModels(session.apiKey))
+    } catch (err) {
+      setError(errorText(err, `Importing ${file.name} failed.`))
+    } finally {
+      setImporting(false)
+    }
+  }
+
   return (
     <section className="card wider">
       <div className="card-header">
         <h1>LLM models</h1>
-        <button type="button" onClick={() => navigate('/admin/llm-models/add')}>
-          Add model
-        </button>
+        <span className="row-actions">
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = '' // so that picking the same file again also counts as a change
+              if (file) void importModels(file)
+            }}
+          />
+          <button
+            type="button"
+            className="secondary"
+            disabled={importing || deleting !== null}
+            onClick={() => fileInput.current?.click()}
+          >
+            {importing ? 'Importing…' : 'Import'}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={exporting || !models?.length}
+            onClick={() => void exportModels()}
+          >
+            {exporting ? 'Exporting…' : 'Export'}
+          </button>
+          <button type="button" onClick={() => navigate('/admin/llm-models/add')}>
+            Add model
+          </button>
+        </span>
       </div>
       <p className="hint intro">
-        The models available to the gateway (the backend fills an empty list once from an LLM). Use
+        The models available to the gateway (the backend fills an empty list from llm_models.json). Use
         Add model to enter a new one, Edit to correct one, Duplicate
-        to add a new one starting from its values, and Delete to remove one.
+        to add a new one starting from its values, and Delete to remove one. Export saves all models,
+        whatever the type filter shows, to a JSON file on the server. Import reads such a file from your computer: new
+        models are added, and models with the same name are updated.
       </p>
       {error && <Alert kind="error">{error}</Alert>}
       {message && <Alert kind="success">{message}</Alert>}
       {models === null && !error && <p className="hint">Loading…</p>}
       {models !== null && models.length === 0 && (
-        <p className="hint">No models yet. The backend fills this list once LLM_API_KEY is set.</p>
+        <p className="hint">No models yet. The backend imports them from init_files/llm_models.json when it starts.</p>
       )}
       {models !== null && models.length > 0 && (
         <div className="field filter">

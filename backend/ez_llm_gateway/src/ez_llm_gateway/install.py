@@ -1,4 +1,4 @@
-"""First-install steps: create the database and the admin user.
+"""First-install steps: create the database, import the LLM models and create the admin user.
 
 Run by scripts/install.sh and scripts/install.ps1:
     python -m ez_llm_gateway.install --admin-email admin@example.com
@@ -9,6 +9,7 @@ import sys
 
 from ez_llm_gateway.auth import create_admin_user
 from ez_llm_gateway.db import init_db
+from ez_llm_gateway.initial_models import import_initial_models
 
 
 def main() -> int:
@@ -18,6 +19,9 @@ def main() -> int:
 
     init_db()
     print("Database ready.")
+    imported = import_initial_models()
+    if imported:
+        print(f"Imported {imported} LLM models from llm_models.json.")
 
     admin_email = args.admin_email
     try:

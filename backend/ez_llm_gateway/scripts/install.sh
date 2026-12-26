@@ -113,15 +113,15 @@ case "$DB_TYPE" in
         ;;
 esac
 
-# --- LLM for model data -------------------------------------------------------
+# --- LLM for classifying queries ----------------------------------------------
 echo
-echo "--- LLM used to fill the llm_models table ---"
+echo "--- LLM used to classify chat queries ---"
 echo "Any model on an OpenAI-compatible endpoint works; the default is the free tier of Gemini."
 echo "Get a free Gemini API key at https://aistudio.google.com/apikey"
 LLM_MODEL="$(ask "LLM model" "gemini-3-flash-preview")"
 LLM_API_KEY="$(ask_secret "LLM API key")"
 if [[ -z "$LLM_API_KEY" ]]; then
-    echo "No API key entered. The llm_models table won't be filled until LLM_API_KEY is set in env/.env." >&2
+    echo "No API key entered. Every chat query is treated as text until LLM_API_KEY is set in env/.env." >&2
 fi
 
 # --- Write env/.env -----------------------------------------------------------
