@@ -43,8 +43,13 @@ class LLMModelInfo(BaseModel):
         description="Published price in USD per 1 million output tokens, e.g. 0.60; 0 if free; "
         "null if the model isn't priced per token"
     )
-    model_type: Literal["text", "image", "audio", "video"] = Field(
-        description="Main output type: text, image, audio or video"
+    text_reason_output_cost: float = Field(
+        description="Published price in USD per 1 million reasoning (thinking) output tokens; usually the same "
+        "as output_cost for models that reason; 0 if the model doesn't reason or isn't priced per token"
+    )
+    model_types: list[Literal["text", "image", "audio", "video"]] = Field(
+        description="Every type of output the model can produce (at least one): text, image, audio, video. "
+        "Output only: a text model that accepts images as input is just text"
     )
     status: Literal["active", "inactive"] = Field(
         description="'active' if the provider currently offers it, 'inactive' if deprecated or retired"
@@ -66,7 +71,7 @@ USER_PROMPT = (
     "(via hosted APIs), Stability AI, ElevenLabs and Runway. Include text (chat/LLM), image, audio "
     "(speech and music) and video generation models. Exclude models that can only run locally. "
     "Return between 40 and 80 models. For each model give its API model name, a short description, "
-    "the URL of its official page, its published price in USD per 1 million input and output tokens and its main output type, and mark it "
+    "the URL of its official page, its published price in USD per 1 million input and output tokens and every type of output it can produce, and mark it "
     "'inactive' if the provider has deprecated or retired it."
 )
 
@@ -93,7 +98,8 @@ def generate_llm_data() -> list[dict]:
     catalog = structured.invoke([("system", SYSTEM_PROMPT), ("human", USER_PROMPT)])
     if not isinstance(catalog, LLMCatalog) or not catalog.models:
         raise LLMDataError("The LLM returned no models")
-    return [model.model_dump() for model in catalog.models]
+    # A model without any output type can't be used (or stored).
+    return [model.model_dump() for model in catalog.models if model.model_types]
 
 
 def _generate_with_timeout(timeout: float) -> list[dict]:

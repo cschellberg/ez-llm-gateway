@@ -1,9 +1,9 @@
 // Model prices: input_cost and output_cost in USD per 1 million tokens (null = unknown).
-import type { ModelInfo, ModelType } from './api.ts'
+import { MODEL_TYPES, type ModelInfo, type ModelType } from './api.ts'
 
-/** Both prices are known and zero. */
+/** All prices are known and zero. */
 export function isFree(model: ModelInfo): boolean {
-  return model.input_cost === 0 && model.output_cost === 0
+  return model.input_cost === 0 && model.output_cost === 0 && model.text_reason_output_cost === 0
 }
 
 /** One price per 1M tokens, e.g. "$0.15"; "—" if unknown. */
@@ -12,11 +12,12 @@ export function formatPrice(cost: number | null): string {
   return `$${cost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`
 }
 
-/** Both prices in one line, e.g. "$0.15 in / $0.60 out per 1M tokens". */
+/** The prices in one line, e.g. "$0.15 in / $0.60 out per 1M tokens"; reasoning only if it has a price. */
 export function formatCosts(model: ModelInfo): string {
-  if (model.input_cost === null && model.output_cost === null) return 'price unknown'
+  if (model.input_cost === null && model.output_cost === null && !model.text_reason_output_cost) return 'price unknown'
   if (isFree(model)) return 'free'
-  return `${formatPrice(model.input_cost)} in / ${formatPrice(model.output_cost)} out per 1M tokens`
+  const reasoning = model.text_reason_output_cost > 0 ? ` / ${formatPrice(model.text_reason_output_cost)} reasoning` : ''
+  return `${formatPrice(model.input_cost)} in / ${formatPrice(model.output_cost)} out${reasoning} per 1M tokens`
 }
 
 export interface ModelGroup {
@@ -24,20 +25,21 @@ export interface ModelGroup {
   models: ModelInfo[]
 }
 
-const TYPE_ORDER: ModelType[] = ['text', 'image', 'audio', 'video']
-
 // Unknown prices sort after known ones.
 function compareCost(a: number | null, b: number | null): number {
   if (a === null || b === null) return (a === null ? 1 : 0) - (b === null ? 1 : 0)
   return a - b
 }
 
-/** Models grouped by type, cheapest first within each group: by input cost, then output cost. */
+/**
+ * Models grouped by type, cheapest first within each group: by input cost, then output cost.
+ * A model with several types is in each of their groups.
+ */
 export function groupCheapestFirst(models: ModelInfo[]): ModelGroup[] {
-  return TYPE_ORDER.map((type) => ({
+  return MODEL_TYPES.map((type) => ({
     type,
     models: models
-      .filter((model) => model.model_type === type)
+      .filter((model) => model.model_types.includes(type))
       .sort(
         (a, b) =>
           compareCost(a.input_cost, b.input_cost) ||

@@ -13,6 +13,8 @@ const proxy = {
   '/llm-models': { target: backendUrl, changeOrigin: true },
   // Exactly /chat (a key starting with ^ is a regex), so the /chat-window screen isn't forwarded.
   '^/chat$': { target: backendUrl, changeOrigin: true },
+  // Images, audio and video generated in a chat.
+  '^/chat/media/': { target: backendUrl, changeOrigin: true },
 }
 
 // https://vite.dev/config/

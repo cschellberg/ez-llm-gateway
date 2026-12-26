@@ -3,7 +3,7 @@ import { AddGatewayModelPage } from './pages/AddGatewayModelPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { ChatPage } from './pages/ChatPage.tsx'
 import { DashboardPage } from './pages/DashboardPage.tsx'
-import { AddLlmModelPage, EditLlmModelPage } from './pages/EditLlmModelPage.tsx'
+import { AddLlmModelPage, DuplicateLlmModelPage, EditLlmModelPage } from './pages/EditLlmModelPage.tsx'
 import { GatewayModelsPage } from './pages/GatewayModelsPage.tsx'
 import { LlmModelsPage } from './pages/LlmModelsPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -27,11 +27,13 @@ const ROUTES: Record<string, ComponentType> = {
 }
 
 const EDIT_LLM_MODEL = /^\/admin\/llm-models\/(\d+)$/
+const DUPLICATE_LLM_MODEL = /^\/admin\/llm-models\/(\d+)\/duplicate$/
 
 export default function App() {
   const path = usePath()
   const session = useSession()
   const editMatch = EDIT_LLM_MODEL.exec(path)
+  const duplicateMatch = DUPLICATE_LLM_MODEL.exec(path)
   const Page = ROUTES[path] ?? LoginPage
 
   const signOut = () => {
@@ -64,7 +66,13 @@ export default function App() {
         )}
       </header>
       <main>
-        {editMatch ? <EditLlmModelPage id={Number(editMatch[1])} /> : <Page />}
+        {editMatch ? (
+          <EditLlmModelPage id={Number(editMatch[1])} />
+        ) : duplicateMatch ? (
+          <DuplicateLlmModelPage id={Number(duplicateMatch[1])} />
+        ) : (
+          <Page />
+        )}
       </main>
     </div>
   )

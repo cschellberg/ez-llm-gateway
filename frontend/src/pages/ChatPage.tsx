@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { ApiError, errorText, requeryChat, sendChat, type ChatResponse } from '../api.ts'
+import { ApiError, errorText, getChatMedia, requeryChat, sendChat, type ChatResponse } from '../api.ts'
 import { Alert } from '../components.tsx'
 import { Link } from '../Link.tsx'
 import { useSession, type Session } from '../session.ts'
@@ -7,6 +7,9 @@ import { useSession, type Session } from '../session.ts'
 interface Turn {
   query: string
   response?: string
+  /** The file of an image, audio or video answer. */
+  mediaUrl?: string
+  mediaMimeType?: string
   modelName?: string
   /** Models queried with this question before the one that answered. */
   triedModels?: string[]
@@ -22,9 +25,51 @@ const queryKept = (err: unknown) => err instanceof ApiError && err.status === 50
 const answered = (turn: Turn, result: ChatResponse): Turn => ({
   query: turn.query,
   response: result.response,
+  mediaUrl: result.media_url ?? undefined,
+  mediaMimeType: result.media_mime_type ?? undefined,
   modelName: result.model_name,
   triedModels: result.queried_models.filter((name) => name !== result.model_name),
 })
+
+/** Shows a generated image, audio clip or video, with a link to save it. */
+function MediaAnswer({ apiKey, url, mimeType, label }: { apiKey: string; url: string; mimeType: string; label: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let current = true
+    let objectUrl: string | null = null
+    getChatMedia(apiKey, url)
+      .then((blob) => {
+        if (!current) return
+        objectUrl = URL.createObjectURL(blob)
+        setSrc(objectUrl)
+        setError(null)
+      })
+      .catch((err: unknown) => current && setError(errorText(err, 'Loading the file failed.')))
+    return () => {
+      current = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [apiKey, url])
+
+  if (error) return <Alert kind="error">{error}</Alert>
+  if (!src) return <p className="hint">Loading…</p>
+  return (
+    <div className="chat-media">
+      {mimeType.startsWith('image/') ? (
+        <img src={src} alt={label} />
+      ) : mimeType.startsWith('audio/') ? (
+        <audio src={src} controls aria-label={label} />
+      ) : (
+        <video src={src} controls aria-label={label} />
+      )}
+      <a href={src} download={url.split('/').pop()}>
+        Download
+      </a>
+    </div>
+  )
+}
 
 export function ChatPage() {
   const session = useSession()
@@ -160,10 +205,19 @@ function ChatWindow({ session }: { session: Session }) {
             <p className="chat-query">{turn.query}</p>
             {turn.pending ? (
               <p className="hint">
-                {turn.response !== undefined || turn.failed ? 'Asking another model…' : 'Thinking…'}
+                {turn.response !== undefined || turn.failed ? 'Asking another model…' : 'Thinking…'} Images, audio and video can take a few minutes.
               </p>
             ) : turn.response !== undefined ? (
               <div className="chat-answer">
+                {turn.mediaUrl && turn.mediaMimeType && (
+                  <MediaAnswer
+                    key={turn.mediaUrl}
+                    apiKey={session.apiKey}
+                    url={turn.mediaUrl}
+                    mimeType={turn.mediaMimeType}
+                    label={turn.query}
+                  />
+                )}
                 <p className="chat-text">{turn.response}</p>
                 <p className="chat-model">
                   Model: {turn.modelName}

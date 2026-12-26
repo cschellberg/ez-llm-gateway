@@ -768,6 +768,47 @@
           }
         ]
       }
+    },
+    "/chat/media/{file_name}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Chat Media",
+        "description": "An image, audio clip or video generated in one of the caller's own chats (media_url of POST /chat).",
+        "operationId": "chat_media_chat_media__file_name__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -875,11 +916,37 @@
           },
           "model_type": {
             "type": "string",
-            "title": "Model Type"
+            "title": "Model Type",
+            "description": "The output type of this answer (one of the model's types)"
           },
           "response": {
             "type": "string",
-            "title": "Response"
+            "title": "Response",
+            "description": "The answer's text. For image, audio and video: what the model said with it, the words spoken, or a short note."
+          },
+          "media_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Url",
+            "description": "For image, audio and video answers: the path of the file (GET, same API key)."
+          },
+          "media_mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Mime Type",
+            "description": "MIME type of the file, e.g. image/png"
           },
           "queried_models": {
             "items": {
@@ -953,7 +1020,7 @@
               }
             ],
             "title": "Daily Cost",
-            "description": "USD since `since`: input tokens x input_cost + output tokens x output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
+            "description": "USD since `since`: input tokens x input_cost + output tokens x output_cost + text reasoning output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
           }
         },
         "type": "object",
@@ -1006,15 +1073,22 @@
             ],
             "title": "Output Cost"
           },
-          "model_type": {
-            "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "audio",
-              "video"
-            ],
-            "title": "Model Type"
+          "text_reason_output_cost": {
+            "type": "number",
+            "title": "Text Reason Output Cost"
+          },
+          "model_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "video"
+              ]
+            },
+            "type": "array",
+            "title": "Model Types"
           },
           "status": {
             "type": "string",
@@ -1033,7 +1107,8 @@
           "model_url",
           "input_cost",
           "output_cost",
-          "model_type",
+          "text_reason_output_cost",
+          "model_types",
           "status"
         ],
         "title": "GatewayModelResponse"
@@ -1091,15 +1166,22 @@
             ],
             "title": "Output Cost"
           },
-          "model_type": {
-            "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "audio",
-              "video"
-            ],
-            "title": "Model Type"
+          "text_reason_output_cost": {
+            "type": "number",
+            "title": "Text Reason Output Cost"
+          },
+          "model_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "video"
+              ]
+            },
+            "type": "array",
+            "title": "Model Types"
           },
           "status": {
             "type": "string",
@@ -1118,7 +1200,8 @@
           "model_url",
           "input_cost",
           "output_cost",
-          "model_type",
+          "text_reason_output_cost",
+          "model_types",
           "status"
         ],
         "title": "LLMModelResponse"
@@ -1151,7 +1234,8 @@
               }
             ],
             "title": "Input Cost",
-            "description": "USD per 1M input tokens; null if unknown"
+            "description": "USD per 1M input tokens; null if unknown",
+            "default": 0
           },
           "output_cost": {
             "anyOf": [
@@ -1164,17 +1248,30 @@
               }
             ],
             "title": "Output Cost",
-            "description": "USD per 1M output tokens; null if unknown"
+            "description": "USD per 1M output tokens; null if unknown",
+            "default": 0
           },
-          "model_type": {
-            "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "audio",
-              "video"
-            ],
-            "title": "Model Type"
+          "text_reason_output_cost": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Text Reason Output Cost",
+            "description": "USD per 1M text reasoning output tokens (not covered by output_cost)",
+            "default": 0
+          },
+          "model_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "video"
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Model Types",
+            "description": "Every output type the model can produce"
           },
           "status": {
             "type": "string",
@@ -1190,9 +1287,7 @@
           "model_name",
           "model_description",
           "model_url",
-          "input_cost",
-          "output_cost",
-          "model_type",
+          "model_types",
           "status"
         ],
         "title": "LLMModelUpdate",

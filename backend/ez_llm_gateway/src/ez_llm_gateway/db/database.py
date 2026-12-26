@@ -2,7 +2,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 
-from sqlalchemy import Double, create_engine, inspect, text
+from sqlalchemy import JSON, Double, bindparam, create_engine, inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -74,13 +74,18 @@ def init_db() -> None:
     create_database()
     Base.metadata.create_all(bind=engine)
     _split_llm_costs()
+    _convert_model_type_to_list()
+    _add_reasoning_columns()
     _drop_removed_columns()
 
 
 # Columns that older versions created and that are gone from the models (create_all never drops).
 _REMOVED_COLUMNS = {
     "gateway_model_metrics": ["last_error_message"],  # moved to gateway_errors
-    "llm_models": ["costs"],  # split into input_cost and output_cost by _split_llm_costs
+    "llm_models": [
+        "costs",  # split into input_cost and output_cost by _split_llm_costs
+        "model_type",  # became the list model_types in _convert_model_type_to_list
+    ],
 }
 
 
@@ -102,6 +107,35 @@ def _split_llm_costs() -> None:
                 text("UPDATE llm_models SET input_cost = :input_cost, output_cost = :output_cost WHERE id = :id"),
                 {"input_cost": input_cost, "output_cost": output_cost, "id": row_id},
             )
+
+
+def _convert_model_type_to_list() -> None:
+    """Older versions allowed one type per model (llm_models.model_type): make it the list model_types."""
+    columns = {c["name"] for c in inspect(engine).get_columns("llm_models")}
+    if "model_type" not in columns:
+        return
+    json_type = JSON().compile(dialect=engine.dialect)
+    update = text("UPDATE llm_models SET model_types = :types WHERE id = :id").bindparams(
+        bindparam("types", type_=JSON)
+    )
+    with engine.begin() as conn:
+        if "model_types" not in columns:
+            conn.execute(text(f"ALTER TABLE llm_models ADD COLUMN model_types {json_type}"))
+        for row_id, model_type in conn.execute(text("SELECT id, model_type FROM llm_models")).all():
+            conn.execute(update, {"types": [model_type], "id": row_id})
+
+
+def _add_reasoning_columns() -> None:
+    """Add the reasoning price and token count to tables created by older versions."""
+    double = Double().compile(dialect=engine.dialect)
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, column, definition in (
+            ("llm_models", "text_reason_output_cost", f"{double} DEFAULT 0 NOT NULL"),
+            ("gateway_token_consumption", "text_reasoning_output_tokens", "INTEGER"),
+        ):
+            if column not in {c["name"] for c in inspector.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
 
 
 def _drop_removed_columns() -> None:

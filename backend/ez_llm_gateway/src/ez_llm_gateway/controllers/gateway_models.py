@@ -38,7 +38,8 @@ class GatewayModelResponse(BaseModel):
     model_url: str
     input_cost: float | None
     output_cost: float | None
-    model_type: Literal["text", "image", "audio", "video"]
+    text_reason_output_cost: float
+    model_types: list[Literal["text", "image", "audio", "video"]]
     status: Literal["active", "inactive"]
 
 
@@ -56,7 +57,7 @@ class GatewayModelMetricsResponse(BaseModel):
     error_count: int = Field(description="Number of rows in gateway_errors for this model")
     daily_cost: float | None = Field(
         description="USD since `since`: input tokens x input_cost + output tokens x output_cost "
-        "(costs are per 1M tokens); null if tokens were used at an unknown cost"
+        "+ text reasoning output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
     )
 
 

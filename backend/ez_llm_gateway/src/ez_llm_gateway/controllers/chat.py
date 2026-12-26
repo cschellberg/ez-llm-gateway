@@ -1,12 +1,14 @@
 """Chat endpoint: send a query through the gateway's state graph."""
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse
 from langchain_core.messages import HumanMessage, RemoveMessage
 from pydantic import BaseModel, Field, model_validator
 
 from ez_llm_gateway.auth import get_current_user
 from ez_llm_gateway.db.models import User
+from ez_llm_gateway.graph.media import find_media
 from ez_llm_gateway.graph.state_graph import ChatError
 
 router = APIRouter(tags=["chat"])
@@ -50,8 +52,16 @@ class ChatResponse(BaseModel):
 
     session_id: str
     model_name: str
-    model_type: str
-    response: str
+    model_type: str = Field(description="The output type of this answer (one of the model's types)")
+    response: str = Field(
+        description="The answer's text. For image, audio and video: what the model said with it, the words "
+        "spoken, or a short note."
+    )
+    media_url: str | None = Field(
+        default=None,
+        description="For image, audio and video answers: the path of the file (GET, same API key).",
+    )
+    media_mime_type: str | None = Field(default=None, description="MIME type of the file, e.g. image/png")
     queried_models: list[str] = Field(
         description="Every model queried with the last question, in order (the last one answered)."
     )
@@ -61,7 +71,7 @@ class ChatResponse(BaseModel):
 def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_user)) -> ChatResponse:
     session_id = body.session_id or uuid.uuid4().hex
     # Sessions are per user: another user's session_id opens a different, empty thread.
-    config = {"configurable": {"thread_id": f"user-{user.id}:{session_id}"}}
+    config = {"configurable": {"thread_id": f"user-{user.id}:{session_id}", "user_id": user.id}}
     graph = request.app.state.chat_graph
     query = None if body.requery else HumanMessage(content=body.query.strip(), id=uuid.uuid4().hex)
     before = graph.get_state(config).values
@@ -83,10 +93,24 @@ def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_u
                 rollback["messages"] = [RemoveMessage(id=query.id)]
         graph.update_state(config, rollback)
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    answer = state["messages"][-1]
+    media = answer.response_metadata.get("media")
     return ChatResponse(
         session_id=session_id,
         model_name=state["model_name"],
         model_type=state["model_type"],
-        response=state["messages"][-1].text,
+        response=answer.text,
+        media_url=f"/chat/media/{media['file_name']}" if media else None,
+        media_mime_type=media["mime_type"] if media else None,
         queried_models=state.get("queried_models") or [state["model_name"]],
     )
+
+
+@router.get("/chat/media/{file_name}", response_class=FileResponse)
+def chat_media(file_name: str, user: User = Depends(get_current_user)) -> FileResponse:
+    """An image, audio clip or video generated in one of the caller's own chats (media_url of POST /chat)."""
+    found = find_media(user.id, file_name)
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+    path, mime_type = found
+    return FileResponse(path, media_type=mime_type, headers={"X-Content-Type-Options": "nosniff"})

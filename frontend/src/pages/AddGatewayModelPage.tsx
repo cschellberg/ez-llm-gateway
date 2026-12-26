@@ -103,6 +103,7 @@ function AddGatewayModel({ session }: { session: Session }) {
                 <th scope="col">Type</th>
                 <th scope="col">Input / 1M tokens</th>
                 <th scope="col">Output / 1M tokens</th>
+                <th scope="col">Reasoning / 1M tokens</th>
               </tr>
             </thead>
             <tbody>
@@ -112,9 +113,10 @@ function AddGatewayModel({ session }: { session: Session }) {
                     {model.model_name}
                     {model.status === 'inactive' && <span className="badge">inactive</span>}
                   </td>
-                  <td>{model.model_type}</td>
+                  <td>{model.model_types.join(', ')}</td>
                   <td className="cost">{formatPrice(model.input_cost)}</td>
                   <td className="cost">{formatPrice(model.output_cost)}</td>
+                  <td className="cost">{formatPrice(model.text_reason_output_cost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -165,6 +167,8 @@ function AddGatewayModel({ session }: { session: Session }) {
             <dl className="details">
               <dt>Description</dt>
               <dd>{selected.model_description}</dd>
+              <dt>Types</dt>
+              <dd>{selected.model_types.join(', ')}</dd>
               <dt>Cost</dt>
               <dd>{formatCosts(selected)}</dd>
               <dt>URL</dt>

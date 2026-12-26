@@ -14,7 +14,7 @@ Routing requests to LLM providers hasn't
 been requested yet, so don't add it speculatively.
 
 The React + TypeScript frontend lives in `../../frontend` (Vite, port 3000). Its dev server forwards
-`/auth`, `/gateway-models`, `/llm-models` and exactly `/chat` to this backend on port 8080, so the backend has no CORS setup. If you add routes the
+`/auth`, `/gateway-models`, `/llm-models` and exactly `/chat` and `/chat/media/` to this backend on port 8080, so the backend has no CORS setup. If you add routes the
 frontend calls under a new prefix, add that prefix to the `proxy` in `frontend/vite.config.ts`. See
 `frontend/README.md`.
 
@@ -60,7 +60,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   time from settings, so changing the database URL requires a fresh process (or env vars set before
   import). `create_database()` creates the SQLite folder, or runs `CREATE DATABASE` for
   PostgreSQL/MySQL by connecting to the server-level database. `init_db()` = `create_database()` +
-  `Base.metadata.create_all()` + `_split_llm_costs()` (one-time: fills `llm_models.input_cost`/`output_cost`, doubles in USD per 1M tokens, from the old free-text `costs` via `pricing.parse_costs`) + dropping the columns listed in `_REMOVED_COLUMNS` (create_all never
+  `Base.metadata.create_all()` + `_split_llm_costs()` (one-time: fills `llm_models.input_cost`/`output_cost`, doubles in USD per 1M tokens, from the old free-text `costs` via `pricing.parse_costs`) + `_convert_model_type_to_list()` (one-time: `model_type` -> `model_types`) + `_add_reasoning_columns()` + dropping the columns listed in `_REMOVED_COLUMNS` (create_all never
   drops anything), so new ORM models must subclass `db.database.Base` and be imported
   before `init_db()` runs. `get_session()` is the FastAPI session dependency.
 - **App** (`app.py`): builds the FastAPI `app`. Its lifespan hook calls `init_db()` at startup.
@@ -89,6 +89,9 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   lifespan calls `start_initial_fill()` after `init_db()`, which runs the fill in a daemon thread
   only if `llm_models` is empty. There is deliberately no scheduler; the admin maintains the
   models afterwards.
+- **Model types**: `llm_models.model_types` is a JSON list of every output type the model can produce
+  (at least one; validated and ordered by `LLMModel`). Assign a new list, never change it in place.
+  In the chat graph and `/chat` response, `model_type` (singular) is the one type being answered with.
 - **LLM models API** (`controllers/llm_models.py`, `techspecs/llm_models_apis.md`):
   `GET /llm-models` (admin) lists all rows by name; `GET /llm-models/active` (any user via
   `get_current_user`, not cached) lists active rows by name;
@@ -109,12 +112,12 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `START -> classify -> respond -> END`, compiled once in the app lifespan with a `SqliteSaver` on
   `<app home>/db/checkpoints.sqlite` (separate from `DATABASE_URL`) and kept on
   `app.state.chat_graph`. Thread id = `user-<id>:<session_id>`. `classify` picks the model (LLM
-  classifier for the type, then `pricing.cheapest_first` (input cost, then output cost, unknown last), which mirrors `frontend/src/pricing.ts`;
+  classifier for the type, then, among the models whose `model_types` include it, `pricing.cheapest_first` (input cost, then output cost, unknown last), which mirrors `frontend/src/pricing.ts`;
   keep them in sync); `respond` calls it via `ChatOpenAI` with a base URL inferred from the model
-  name in `graph/providers.py`, and updates `gateway_model_metrics`, adding each error to `gateway_errors` and, for each answer, a `gateway_token_consumption` row (FK `llm_model_id`, tokens from `usage_metadata`; added by id so the gateway cache isn't cleared) (`db/metrics.py`). Nodes raise
+  name in `graph/providers.py`, and updates `gateway_model_metrics`, adding each error to `gateway_errors` and, for each answer, a `gateway_token_consumption` row (FK `llm_model_id`, tokens from `usage_metadata` via `token_counts`, which keeps `output_tokens` and `text_reasoning_output_tokens` disjoint because providers differ on whether output includes reasoning; added by id so the gateway cache isn't cleared) (`db/metrics.py`). Nodes raise
   `ChatError`; unless `keep_query` (the model couldn't be called or failed), the controller rolls the
   thread back with `update_state`. `queried_models` lists every model tried for the last query;
-  requery excludes them, and `respond` replaces the old answer only after the new model succeeds. Only text models can answer so far.
+  requery excludes them, and `respond` replaces the old answer only after the new model succeeds. Image, audio and video answers come from `graph/media.py` (Google: Interactions API over httpx; others: OpenAI images/audio endpoints; video only Google), are stored in `<app home>/media/user-<id>/` (`MEDIA_DIR`) and served by `GET /chat/media/{file_name}` to that user only; messages keep just the file name in `response_metadata["media"]`, never the bytes (checkpoints).
 - **API docs**: FastAPI serves Swagger UI at `/docs` and `/openapi.json`. `docs/openapi.json` is a
   committed copy written by `export_openapi.py`; regenerate it whenever endpoints or schemas change.
 - **Installers**: they prompt for the admin email, backend host/port, and the database (default

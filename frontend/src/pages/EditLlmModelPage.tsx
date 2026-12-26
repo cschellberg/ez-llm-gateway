@@ -1,5 +1,14 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { addLlmModel, errorText, getLlmModel, updateLlmModel, type LlmModelUpdate, type ModelInfo } from '../api.ts'
+import {
+  addLlmModel,
+  errorText,
+  getLlmModel,
+  MODEL_TYPES,
+  updateLlmModel,
+  type LlmModelUpdate,
+  type ModelInfo,
+  type ModelType,
+} from '../api.ts'
 import { Alert, Field } from '../components.tsx'
 import { navigate } from '../navigation.ts'
 import type { Session } from '../session.ts'
@@ -17,18 +26,29 @@ export function AddLlmModelPage() {
   return <AdminOnly title="Add LLM model">{(session) => <LlmModelForm session={session} id={null} />}</AdminOnly>
 }
 
-const MODEL_TYPES = ['text', 'image', 'audio', 'video'] as const
+/** The add form, filled with the values of the model with this id. */
+export function DuplicateLlmModelPage({ id }: { id: number }) {
+  return (
+    <AdminOnly title="Duplicate LLM model">
+      {(session) => <LlmModelForm key={id} session={session} id={null} copyFrom={id} />}
+    </AdminOnly>
+  )
+}
+
 const STATUSES = ['active', 'inactive'] as const
 
-// The prices are edited as text; empty means unknown.
-type FormState = Omit<LlmModelUpdate, 'input_cost' | 'output_cost'> & { input_cost: string; output_cost: string }
+type CostField = 'input_cost' | 'output_cost' | 'text_reason_output_cost'
+
+// The prices are edited as text; empty means unknown (0 for the reasoning cost).
+type FormState = Omit<LlmModelUpdate, CostField> & Record<CostField, string>
 
 function toForm(model: ModelInfo): FormState {
-  const { id: _id, input_cost, output_cost, ...fields } = model
+  const { id: _id, input_cost, output_cost, text_reason_output_cost, ...fields } = model
   return {
     ...fields,
     input_cost: input_cost === null ? '' : String(input_cost),
     output_cost: output_cost === null ? '' : String(output_cost),
+    text_reason_output_cost: String(text_reason_output_cost),
   }
 }
 
@@ -43,36 +63,47 @@ const EMPTY_MODEL: FormState = {
   model_name: '',
   model_description: '',
   model_url: '',
-  input_cost: '',
-  output_cost: '',
-  model_type: 'text',
+  input_cost: '0',
+  output_cost: '0',
+  text_reason_output_cost: '0',
+  model_types: ['text'],
   status: 'active',
 }
 
-/** Edits the model with this id, or adds a new model when id is null. */
-function LlmModelForm({ session, id }: { session: Session; id: number | null }) {
+interface LlmModelFormProps {
+  session: Session
+  id: number | null
+  copyFrom?: number
+}
+
+/** Edits the model with this id, or adds a new model (starting from the model copyFrom, if given) when id is null. */
+function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
+  const sourceId = id ?? copyFrom ?? null
   const fieldId = useId()
-  const title = id === null ? 'Add LLM model' : 'Edit LLM model'
-  const [form, setForm] = useState<FormState | null>(id === null ? EMPTY_MODEL : null)
+  const title = id !== null ? 'Edit LLM model' : copyFrom === undefined ? 'Add LLM model' : 'Duplicate LLM model'
+  const [form, setForm] = useState<FormState | null>(sourceId === null ? EMPTY_MODEL : null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (id === null) return
+    if (sourceId === null) return
     let current = true
-    getLlmModel(session.apiKey, id)
+    getLlmModel(session.apiKey, sourceId)
       .then((model) => current && setForm(toForm(model)))
       .catch((err: unknown) => current && setLoadError(errorText(err, 'Loading the LLM model failed.')))
     return () => {
       current = false
     }
-  }, [session.apiKey, id])
+  }, [session.apiKey, sourceId])
 
   const set = <K extends keyof FormState>(field: K, value: FormState[K]) => {
     setForm((current) => (current ? { ...current, [field]: value } : current))
-    setMessage(null)
+  }
+
+  const toggleType = (type: ModelType, checked: boolean) => {
+    if (!form) return
+    set('model_types', MODEL_TYPES.filter((t) => (t === type ? checked : form.model_types.includes(t))))
   }
 
   const backToList = () => navigate('/admin/llm-models')
@@ -81,9 +112,12 @@ function LlmModelForm({ session, id }: { session: Session; id: number | null }) 
     event.preventDefault()
     if (!form) return
     setError(null)
-    setMessage(null)
     if (!form.model_name.trim()) {
       setError('Model name can’t be empty.')
+      return
+    }
+    if (form.model_types.length === 0) {
+      setError('Choose at least one type.')
       return
     }
     const input_cost = parseCost(form.input_cost)
@@ -92,17 +126,20 @@ function LlmModelForm({ session, id }: { session: Session; id: number | null }) 
       setError(`${input_cost === undefined ? 'Input' : 'Output'} cost must be a number of 0 or more, or empty.`)
       return
     }
-    const model: LlmModelUpdate = { ...form, input_cost, output_cost }
+    const reason_cost = parseCost(form.text_reason_output_cost)
+    if (reason_cost === undefined) {
+      setError('Text reasoning output cost must be a number of 0 or more.')
+      return
+    }
+    const model: LlmModelUpdate = { ...form, input_cost, output_cost, text_reason_output_cost: reason_cost ?? 0 }
     setSaving(true)
     try {
       if (id === null) {
         const added = await addLlmModel(session.apiKey, model)
-        // Ready for the next model.
-        setForm(EMPTY_MODEL)
-        setMessage(`${added.model_name} was added.`)
+        navigate('/admin/llm-models', `${added.model_name} was added.`)
       } else {
-        setForm(toForm(await updateLlmModel(session.apiKey, id, model)))
-        setMessage('LLM model saved.')
+        const saved = await updateLlmModel(session.apiKey, id, model)
+        navigate('/admin/llm-models', `${saved.model_name} was saved.`)
       }
     } catch (err) {
       setError(errorText(err, 'Saving the LLM model failed.'))
@@ -138,11 +175,12 @@ function LlmModelForm({ session, id }: { session: Session; id: number | null }) 
     <section className="card wide">
       <h1>{title}</h1>
       {error && <Alert kind="error">{error}</Alert>}
-      {message && <Alert kind="success">{message}</Alert>}
       <form onSubmit={onSave}>
         {id !== null && <Field label="ID" value={String(id)} readOnly disabled />}
         <Field
           label="Model name"
+          hint={copyFrom === undefined ? undefined : 'Change the name: each model needs its own.'}
+          autoFocus={copyFrom !== undefined}
           required
           maxLength={255}
           value={form.model_name}
@@ -184,22 +222,31 @@ function LlmModelForm({ session, id }: { session: Session; id: number | null }) 
             onChange={(e) => set('output_cost', e.target.value)}
           />
         </div>
-        <p className="hint">Leave a cost empty if it’s unknown or the model isn’t priced per token.</p>
+        <p className="hint">Leave these empty if the cost is unknown or the model isn’t priced per token.</p>
+        <Field
+          label="Text reasoning output cost (USD per 1M tokens)"
+          hint="Reasoning tokens are charged at this cost instead of the output cost. Many providers charge the same for both."
+          type="number"
+          min={0}
+          step="any"
+          inputMode="decimal"
+          value={form.text_reason_output_cost}
+          onChange={(e) => set('text_reason_output_cost', e.target.value)}
+        />
         <div className="field-row">
-          <div className="field">
-            <label htmlFor={`${fieldId}-type`}>Type</label>
-            <select
-              id={`${fieldId}-type`}
-              value={form.model_type}
-              onChange={(e) => set('model_type', e.target.value as LlmModelUpdate['model_type'])}
-            >
-              {MODEL_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="field checkbox-group">
+            <legend>Types (one or more)</legend>
+            {MODEL_TYPES.map((type) => (
+              <label key={type}>
+                <input
+                  type="checkbox"
+                  checked={form.model_types.includes(type)}
+                  onChange={(e) => toggleType(type, e.target.checked)}
+                />
+                {type}
+              </label>
+            ))}
+          </fieldset>
           <div className="field">
             <label htmlFor={`${fieldId}-status`}>Status</label>
             <select
@@ -217,7 +264,7 @@ function LlmModelForm({ session, id }: { session: Session; id: number | null }) 
         </div>
         <div className="button-row">
           <button type="button" className="secondary" onClick={backToList}>
-            {id === null ? 'Back to list' : 'Cancel'}
+            Cancel
           </button>
           <button type="submit" disabled={saving}>
             {saving ? 'Saving…' : 'Save'}

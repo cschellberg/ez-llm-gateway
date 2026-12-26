@@ -2,6 +2,9 @@
 env/
 email/
 
+# Images, audio and video generated in chats
+media/
+
 # Local SQLite databases
 db/*
 !db/.gitkeep

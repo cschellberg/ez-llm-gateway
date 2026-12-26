@@ -3,8 +3,8 @@ import enum
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Double, Enum, ForeignKey, Integer, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, DateTime, Double, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from ez_llm_gateway.db.database import Base
 
@@ -35,7 +35,6 @@ class ModelType(str, enum.Enum):
     IMAGE = "image"
     AUDIO = "audio"
     VIDEO = "video"
-    OTHER = "other"
 
 
 class ModelStatus(str, enum.Enum):
@@ -52,22 +51,37 @@ class LLMModel(Base):
     model_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     model_description: Mapped[str] = mapped_column(Text)
     model_url: Mapped[str] = mapped_column(String(2048))
-    # Prices in USD per 1 million tokens; None if unknown or the model isn't priced per token.
-    input_cost: Mapped[float | None] = mapped_column(Double, nullable=True)
-    output_cost: Mapped[float | None] = mapped_column(Double, nullable=True)
+    # Prices in USD per 1 million tokens, 0 by default; None if unknown or the model isn't priced per
+    # token (evaluates_none: an explicit None is stored as NULL instead of becoming the default).
+    input_cost: Mapped[float | None] = mapped_column(
+        Double().evaluates_none(), nullable=True, default=0.0, server_default="0"
+    )
+    output_cost: Mapped[float | None] = mapped_column(
+        Double().evaluates_none(), nullable=True, default=0.0, server_default="0"
+    )
+    # Price of the reasoning ("thinking") tokens, which output_cost doesn't cover.
+    text_reason_output_cost: Mapped[float] = mapped_column(Double, default=0.0, server_default="0")
 
     # Deleting a model also deletes its token consumption rows (done by the ORM; SQLite doesn't
     # enforce foreign keys by default, ondelete=CASCADE covers PostgreSQL/MySQL).
     token_consumption: Mapped[list["GatewayTokenConsumption"]] = relationship(
         back_populates="llm_model", cascade="all, delete-orphan"
     )
-    model_type: Mapped[ModelType] = mapped_column(
-        Enum(ModelType, values_callable=lambda types: [t.value for t in types], name="llm_model_type")
-    )
+    # Every output type the model can produce (ModelType values, at least one), e.g. ["text", "image"].
+    # Assign a new list to change it: in-place changes to a JSON column aren't tracked.
+    model_types: Mapped[list[str]] = mapped_column(JSON)
     status: Mapped[ModelStatus] = mapped_column(
         Enum(ModelStatus, values_callable=lambda statuses: [s.value for s in statuses], name="llm_model_status"),
         default=ModelStatus.ACTIVE,
     )
+
+    @validates("model_types")
+    def _normalize_model_types(self, _key: str, types: list[str]) -> list[str]:
+        """Known types only, without duplicates, in the order of ModelType."""
+        chosen = {ModelType(t) for t in types}
+        if not chosen:
+            raise ValueError("A model needs at least one type")
+        return [t.value for t in ModelType if t in chosen]
 
 
 class GatewayModel(Base):
@@ -132,6 +146,9 @@ class GatewayTokenConsumption(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # As reported by the provider; None if it didn't report them.
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # output_tokens excludes the reasoning tokens, whatever the provider's convention (see
+    # graph/state_graph.token_counts). Rows from before text_reasoning_output_tokens existed have None there.
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    text_reasoning_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     llm_model: Mapped[LLMModel] = relationship(back_populates="token_consumption")

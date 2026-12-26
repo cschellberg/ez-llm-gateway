@@ -1,12 +1,10 @@
 import { useEffect, useId, useState } from 'react'
-import { deleteLlmModel, errorText, listLlmModels, type ModelInfo, type ModelType } from '../api.ts'
+import { deleteLlmModel, errorText, listLlmModels, MODEL_TYPES, type ModelInfo, type ModelType } from '../api.ts'
 import { Alert } from '../components.tsx'
-import { navigate } from '../navigation.ts'
+import { clearNotice, currentNotice, navigate } from '../navigation.ts'
 import { formatPrice } from '../pricing.ts'
 import type { Session } from '../session.ts'
 import { AdminOnly } from './admin.tsx'
-
-const MODEL_TYPES: ModelType[] = ['text', 'image', 'audio', 'video']
 
 export function LlmModelsPage() {
   return <AdminOnly title="LLM models">{(session) => <LlmModelsList session={session} />}</AdminOnly>
@@ -15,14 +13,16 @@ export function LlmModelsPage() {
 function LlmModelsList({ session }: { session: Session }) {
   const [models, setModels] = useState<ModelInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(currentNotice)
   // Delete takes two clicks: the first asks for confirmation in place of the buttons.
   const [confirming, setConfirming] = useState<number | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
   // '' (no type selected) shows every model.
   const [typeFilter, setTypeFilter] = useState<ModelType | ''>('')
   const filterId = useId()
-  const shown = models?.filter((model) => !typeFilter || model.model_type === typeFilter) ?? null
+  const shown = models?.filter((model) => !typeFilter || model.model_types.includes(typeFilter)) ?? null
+
+  useEffect(clearNotice, [])
 
   useEffect(() => {
     let current = true
@@ -60,7 +60,8 @@ function LlmModelsList({ session }: { session: Session }) {
       </div>
       <p className="hint intro">
         The models available to the gateway (the backend fills an empty list once from an LLM). Use
-        Add model to enter a new one, Edit to correct one, and Delete to remove one.
+        Add model to enter a new one, Edit to correct one, Duplicate
+        to add a new one starting from its values, and Delete to remove one.
       </p>
       {error && <Alert kind="error">{error}</Alert>}
       {message && <Alert kind="success">{message}</Alert>}
@@ -101,6 +102,7 @@ function LlmModelsList({ session }: { session: Session }) {
                 <th scope="col">Status</th>
                 <th scope="col">Input / 1M tokens</th>
                 <th scope="col">Output / 1M tokens</th>
+                <th scope="col">Reasoning / 1M tokens</th>
                 <th scope="col">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -110,12 +112,13 @@ function LlmModelsList({ session }: { session: Session }) {
               {shown.map((model) => (
                 <tr key={model.id}>
                   <td>{model.model_name}</td>
-                  <td>{model.model_type}</td>
+                  <td>{model.model_types.join(', ')}</td>
                   <td>
                     <span className={model.status === 'active' ? 'status-active' : 'badge'}>{model.status}</span>
                   </td>
                   <td className="cost">{formatPrice(model.input_cost)}</td>
                   <td className="cost">{formatPrice(model.output_cost)}</td>
+                  <td className="cost">{formatPrice(model.text_reason_output_cost)}</td>
                   <td className="actions">
                     {confirming === model.id ? (
                       <span className="row-actions">
@@ -147,6 +150,14 @@ function LlmModelsList({ session }: { session: Session }) {
                           onClick={() => navigate(`/admin/llm-models/${model.id}`)}
                         >
                           Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          aria-label={`Duplicate ${model.model_name}`}
+                          onClick={() => navigate(`/admin/llm-models/${model.id}/duplicate`)}
+                        >
+                          Duplicate
                         </button>
                         <button
                           type="button"

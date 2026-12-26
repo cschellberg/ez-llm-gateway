@@ -43,6 +43,7 @@ def record_success(
     llm_model_id: int,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
+    text_reasoning_output_tokens: int | None = None,
 ) -> None:
     """Count a successful invocation and add its gateway_token_consumption row."""
     metrics = _metrics_for(session, gateway_model_id)
@@ -51,7 +52,10 @@ def record_success(
     # changed (that would clear the gateway list cache on every answer).
     session.add(
         GatewayTokenConsumption(
-            llm_model_id=llm_model_id, input_tokens=input_tokens, output_tokens=output_tokens
+            llm_model_id=llm_model_id,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            text_reasoning_output_tokens=text_reasoning_output_tokens,
         )
     )
     session.commit()
@@ -67,10 +71,10 @@ def record_failure(session: Session, gateway_model_id: int, error_message: str |
     session.commit()
 
 
-def _daily_cost(input_tokens: int, output_tokens: int, input_cost: float | None, output_cost: float | None):
-    """Tokens times the price per 1M tokens; None if tokens were used at a price that isn't known."""
+def _daily_cost(*usage: tuple[int | None, float | None]) -> float | None:
+    """The sum over (tokens, price per 1M tokens) pairs; None if tokens were used at a price that isn't known."""
     total = 0.0
-    for tokens, cost in ((input_tokens, input_cost), (output_tokens, output_cost)):
+    for tokens, cost in usage:
         if tokens:
             if cost is None:
                 return None
@@ -93,6 +97,9 @@ def list_gateway_metrics(session: Session, since: datetime) -> list[dict]:
             GatewayTokenConsumption.llm_model_id,
             func.coalesce(func.sum(GatewayTokenConsumption.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(GatewayTokenConsumption.output_tokens), 0).label("output_tokens"),
+            func.coalesce(func.sum(GatewayTokenConsumption.text_reasoning_output_tokens), 0).label(
+                "text_reasoning_output_tokens"
+            ),
         )
         .where(GatewayTokenConsumption.created_at >= since)
         .group_by(GatewayTokenConsumption.llm_model_id)
@@ -107,13 +114,12 @@ def list_gateway_metrics(session: Session, since: datetime) -> list[dict]:
     )
     rows = session.execute(
         select(
-            LLMModel.model_name,
             GatewayModelMetrics,
             error_count,
-            LLMModel.input_cost,
-            LLMModel.output_cost,
+            LLMModel,
             tokens.c.input_tokens,
             tokens.c.output_tokens,
+            tokens.c.text_reasoning_output_tokens,
         )
         .select_from(GatewayModel)
         .join(GatewayModel.llm_model)
@@ -123,13 +129,17 @@ def list_gateway_metrics(session: Session, since: datetime) -> list[dict]:
     ).all()
     return [
         {
-            "model_name": model_name,
+            "model_name": llm.model_name,
             "successful_invocations": metrics.successful_invocations if metrics else 0,
             "failed_invocations": metrics.failed_invocations if metrics else 0,
             "error_count": errors or 0,
-            "daily_cost": _daily_cost(input_tokens or 0, output_tokens or 0, input_cost, output_cost),
+            "daily_cost": _daily_cost(
+                (input_tokens, llm.input_cost),
+                (output_tokens, llm.output_cost),
+                (reasoning_tokens, llm.text_reason_output_cost),
+            ),
         }
-        for model_name, metrics, errors, input_cost, output_cost, input_tokens, output_tokens in rows
+        for metrics, errors, llm, input_tokens, output_tokens, reasoning_tokens in rows
     ]
 
 

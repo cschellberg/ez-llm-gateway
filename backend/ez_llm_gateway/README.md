@@ -131,7 +131,7 @@ handles it:
    kind of output the query asks for (`text`, `image`, `audio` or `video`; text if unsure or if
    `LLM_API_KEY` isn't set). The cheapest active gateway model of that type is chosen, using the
    same cheapest-first rules as the admin screen.
-2. **Respond**: the conversation is formatted with a `ChatPromptTemplate` and sent to the chosen
+2. **Respond**: for a text answer, the conversation is formatted with a `ChatPromptTemplate` and sent to the chosen
    model with its `model_api_key`, through the provider's OpenAI-compatible endpoint.
 
 | Field | Meaning |
@@ -141,7 +141,8 @@ handles it:
 | `model_name` | Switch the session to this gateway model, for this and later queries |
 | `requery` | `true`: answer the session's last query again with a different model (`model_name`, or else the cheapest of the same type not yet queried with that question); the old answer is replaced once the new model answers, and that model becomes the session's model |
 
-The response has `session_id`, `model_name`, `model_type`, `response` and `queried_models`.
+The response has `session_id`, `model_name`, `model_type`, `response` and `queried_models`,
+and for image, audio and video answers `media_url` and `media_mime_type`.
 
 - **Queried models**: the session remembers every model queried with its last question
   (`queried_models`, in order; the last one answered), including models that failed. Each requery
@@ -154,8 +155,15 @@ The response has `session_id`, `model_name`, `model_type`, `response` and `queri
 - **Providers**: the endpoint is inferred from the model name: OpenAI (`gpt-`, `o1`…), Anthropic
   (`claude`), Google (`gemini`), Mistral, DeepSeek, xAI (`grok`), Cohere (`command`), Perplexity
   (`sonar`) and Qwen. Other names (for example hosted Llama models) can't be called yet.
-- **Text only so far**: if the chosen model is an image, audio or video model, `/chat` returns
-  `501`.
+- **Images, audio and video**: the generated file is stored in `media/user-<id>/` (git-ignored) and
+  `media_url` is its path: `GET /chat/media/<file>` with the same user's API key. Files are never
+  deleted automatically. Google models (e.g. `gemini-3.1-flash-image`, `gemini-3.8-flash-tts`,
+  `gemini-omni-1.2-flash`) use the Gemini Interactions API; other providers are called through the
+  OpenAI images and audio endpoints. Video works only with Google models. Speech models read text
+  word for word, so `LLM_MODEL` first writes the words to say (without `LLM_API_KEY`, the query itself
+  is read aloud). Image and audio calls stop after 3 minutes, video after about 5.
+- **Several types**: a session keeps its model, but if that model has several types, every query is
+  classified to choose which of them to answer with.
 - **Errors**: if the model call fails (or its provider is unknown), `/chat` returns `502` with the
   reason; the query stays in the session so it can be requeried with another model, and the session
   keeps the model that last answered. A failed requery keeps the previous answer. Any other error (unknown model, no model
@@ -165,7 +173,7 @@ The response has `session_id`, `model_name`, `model_type`, `response` and `queri
   sentences with the model's API key masked, is added to `gateway_errors` (FK
   `gateway_model_metrics_id`, `error_message`, `created_at`; removed with the metrics row).
 - **Token consumption**: every answered query adds a row to `gateway_token_consumption` (FK
-  `llm_model_id` to `llm_models`, `created_at`, `input_tokens`, `output_tokens` as reported by the
+  `llm_model_id` to `llm_models`, `created_at`, `input_tokens`, `output_tokens` (without reasoning tokens) and `text_reasoning_output_tokens` as reported by the
   provider, empty if it reports none). Failed calls add no row. Deleting the LLM model deletes its
   rows.
 
@@ -248,7 +256,8 @@ an `id` plus:
 | `model_url` | Provider's page for the model |
 | `input_cost` | Price in USD per 1 million input tokens (double); empty if unknown or not priced per token |
 | `output_cost` | Price in USD per 1 million output tokens (double); empty if unknown or not priced per token |
-| `model_type` | `text`, `image`, `audio` or `video` |
+| `text_reason_output_cost` | Price in USD per 1 million text reasoning output tokens (double, default 0); these tokens aren't covered by `output_cost` |
+| `model_types` | List of every output type the model can produce, at least one of `text`, `image`, `audio` and `video`, e.g. `["text", "image"]` |
 | `status` | `active` or `inactive` (deprecated or retired) |
 
 The list is produced by an LLM, called with LangChain through an OpenAI-compatible endpoint. By
@@ -271,12 +280,12 @@ A run is aborted if it takes longer than 3 minutes. **Endpoints:**
 |---|---|---|---|
 | `GET /llm-models` | admin API key | none | All models, active and inactive, sorted by `model_name` |
 | `GET /llm-models/active` | API key | none | Active models (the ones that can be added to the gateway), sorted by `model_name` |
-| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `model_type`, `status` (costs are numbers ≥ 0 or `null`) | `201` with the new model; `409` if a model already has that name |
+| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` (costs are numbers ≥ 0, default 0; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
 | `GET /llm-models/{id}` | admin API key | none | One model, or `404` |
-| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `model_type`, `status` | The updated model; `404` if missing, `409` if another model has that name |
+| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
 | `DELETE /llm-models/{id}` | admin API key | none | `204`, the row is removed; `404` if missing, `409` if the model is in the gateway (remove it there first) |
 
-Each model has `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `model_type` and
+Each model has `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types` and
 `status`. `PUT` is for correcting what the LLM returned and for changing a model's status; nothing
 overwrites those edits, since the LLM only fills an empty table.
 
@@ -297,10 +306,10 @@ key (`model_api_key`) used to call that model. A model can be added once.
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
-| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `model_type`, `status` |
+| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` |
 | `POST /gateway-models` | admin API key | `model_name`, `model_api_key` | `201` with the new list entry |
 | `DELETE /gateway-models/{model_name}` | admin API key | none | `204` |
-| `GET /gateway-models/metrics?since=<ISO 8601>` | admin API key | optional `since` (default: midnight in the server's time zone) | Per gateway model: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (zeros if never called), `daily_cost` (USD for the `gateway_token_consumption` tokens from `since` on: input tokens × `input_cost` + output tokens × `output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost) |
+| `GET /gateway-models/metrics?since=<ISO 8601>` | admin API key | optional `since` (default: midnight in the server's time zone) | Per gateway model: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (zeros if never called), `daily_cost` (USD for the `gateway_token_consumption` tokens from `since` on: input tokens × `input_cost` + output tokens × `output_cost` + text reasoning output tokens × `text_reason_output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost) |
 | `GET /gateway-models/errors?model_name=<name>` | admin API key | none | All errors of that gateway model from `gateway_errors`, newest first: `id`, `error_message`, `created_at` (`404` if not in the gateway) |
 
 - Only models whose status in `llm_models` is `active` can be added (`400` otherwise; `404` if the

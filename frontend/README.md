@@ -23,7 +23,8 @@ Signing out (top right) removes the stored API key.
 click **Submit** (or press Enter; Shift+Enter adds a new line). The query goes to the backend's
 state graph (`POST /chat`), which picks the cheapest suitable gateway model for the first query and
 keeps using it. The conversation and responses appear in the section above the text box, with the
-model that answered each one. **Submit to another model** asks your last query again with the
+model that answered each one. Images, audio and video are shown or played there, with a **Download** link.
+**Submit to another model** asks your last query again with the
 cheapest model of the same type that hasn't been queried with it yet; the new answer replaces the
 old one, shows which models were also queried, and the chat keeps using the new model. If a model
 fails, the query stays in the chat (marked "No answer") so you can send it to another model. The backend remembers the conversation, so follow-up questions have
@@ -38,12 +39,12 @@ that the screen is admin only (the backend also rejects their requests).
 - **Gateway models** (`/admin/models`): a table of the models in the gateway, each with a **Delete**
   button that removes it from the gateway.
 - **Add gateway model** (`/admin/models/add`): a table at the top shows the models already in
-  the gateway (name, type, input and output cost per 1M tokens); a model you save is added to it right away. Below it, pick a
+  the gateway (name, types, input, output and reasoning cost per 1M tokens); a model you save is added to it right away. Below it, pick a
   model from the dropdown, which lists only
   active models that aren't in the gateway yet, each with its costs. It is grouped by type (text,
   image, audio, video) and sorted cheapest first within each group, by input cost and then output
-  cost (per 1M tokens); models with an unknown cost come last. Models whose input and output costs
-  are both 0 get “(free)” after their name. The picked model's description, cost and URL (opens in a new tab) appear below the
+  cost (per 1M tokens); a model with several types is listed under each of them. Models with an unknown cost come last. Models whose input, output and
+  reasoning costs are all 0 get “(free)” after their name. The picked model's description, cost and URL (opens in a new tab) appear below the
   dropdown. Enter the provider API
   key for that model and click **Save**, or **Cancel** to go back to the list. Errors (for example, the model is already in the gateway)
   appear in red; a successful save shows “Model successfully saved to gateway.” in green.
@@ -57,18 +58,21 @@ Shown in the header as **LLM models** when the admin is signed in. Use it to cor
 the LLM got wrong.
 
 - **LLM models** (`/admin/llm-models`): a table of every model in the backend's `llm_models` table
-  (active and inactive) with its type, status, and input and output cost per 1M tokens (“—” if unknown), and an **Edit** button per model.
-  A **Type** dropdown above the table filters the list to text, image, audio or video models; it
+  (active and inactive) with its types, status, and input, output and reasoning cost per 1M tokens (“—” if unknown), and an **Edit** button per model.
+  A **Type** dropdown above the table filters the list to models that can produce text, image, audio or video; it
   starts at **All types**, which shows every model.
   **Add model** (`/admin/llm-models/add`) opens the same form empty: **Save** adds the model (a
-  name that's already used is refused) and clears the form for the next one.
+  name that's already used is refused) and returns to the list.
+  **Duplicate** in a row (`/admin/llm-models/<id>/duplicate`) opens the add form filled with that
+  model's values: change the name and anything else that differs, then **Save** adds it as a new model.
   Every row also has a **Delete** button: it asks "Delete permanently?" in the row, and **Yes,
   delete** removes the model from `llm_models` (**Cancel** keeps it). A model that is in the gateway
   must be removed from the gateway first.
-- **Edit LLM model** (`/admin/llm-models/<id>`): all fields of the model (the ID is read only). Input and output
-  cost are numbers in USD per 1M tokens; leave one empty if it's unknown or the model isn't priced
-  per token (e.g. per image).
-  **Save** stores the changes (a green message confirms it; errors such as a name another model
+- **Edit LLM model** (`/admin/llm-models/<id>`): all fields of the model (the ID is read only). Tick
+  every type of output the model can produce under **Types** (at least one). Input and output
+  cost are numbers in USD per 1M tokens (0 for a new model); leave one empty if it's unknown or the model isn't priced
+  per token (e.g. per image). Text reasoning output cost is the price of reasoning tokens (0 by default).
+  **Save** stores the changes and returns to the list, where a green message confirms it (errors such as a name another model
   already uses appear in red). **Cancel** returns to the list.
 
 The backend asks an LLM for models only once, to fill an empty table, so nothing overwrites these

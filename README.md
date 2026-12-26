@@ -106,3 +106,8 @@ provider API keys, and start chatting.
 Secrets (`env/`) and the admin's password file (`email/`) are excluded from git. See the
 [backend README](backend/ez_llm_gateway/README.md) for configuration, the full API reference and
 packaging, and the [frontend README](frontend/README.md) for every screen.
+
+## License
+
+Copyright (c) 2026 SuccinctSolutions. Free to use, modify and share, but not to resell to third
+parties. See [LICENSE](LICENSE) for the terms and contact details.

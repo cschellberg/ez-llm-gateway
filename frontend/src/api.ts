@@ -24,7 +24,8 @@ const FIELD_LABELS: Record<string, string> = {
   model_url: 'URL',
   input_cost: 'Input cost',
   output_cost: 'Output cost',
-  model_type: 'Type',
+  text_reason_output_cost: 'Text reasoning output cost',
+  model_types: 'Types',
   status: 'Status',
   model_name: 'Model',
   query: 'Query',
@@ -118,7 +119,8 @@ export function changePassword(apiKey: string, oldPassword: string, newPassword:
 
 // --- Models (admin screens) ---------------------------------------------------
 
-export type ModelType = 'text' | 'image' | 'audio' | 'video'
+export const MODEL_TYPES = ['text', 'image', 'audio', 'video'] as const
+export type ModelType = (typeof MODEL_TYPES)[number]
 export type ModelStatus = 'active' | 'inactive'
 
 /** A model from llm_models; the gateway list uses the same shape (its id is the gateway entry's id). */
@@ -131,7 +133,10 @@ export interface ModelInfo {
   input_cost: number | null
   /** USD per 1 million output tokens; null if unknown. */
   output_cost: number | null
-  model_type: ModelType
+  /** USD per 1 million text reasoning output tokens (not covered by output_cost). */
+  text_reason_output_cost: number
+  /** Every output type the model can produce; at least one. */
+  model_types: ModelType[]
   status: ModelStatus
 }
 
@@ -184,8 +189,12 @@ export function deleteLlmModel(apiKey: string, id: number) {
 export interface ChatResponse {
   session_id: string
   model_name: string
+  /** The output type of this answer. */
   model_type: ModelType
   response: string
+  /** For image, audio and video answers: where to get the file (see getChatMedia). */
+  media_url: string | null
+  media_mime_type: string | null
   /** Every model queried with the last question, in order; the last one answered. */
   queried_models: string[]
 }
@@ -201,6 +210,13 @@ export function sendChat(apiKey: string, query: string, sessionId: string | null
  */
 export function requeryChat(apiKey: string, sessionId: string) {
   return send<ChatResponse>('POST', '/chat', { session_id: sessionId, requery: true }, apiKey)
+}
+
+/** The file of an image, audio or video answer. It needs the API key, so it can't be used as a plain src. */
+export async function getChatMedia(apiKey: string, mediaUrl: string): Promise<Blob> {
+  const response = await fetch(mediaUrl, { headers: { Authorization: `Bearer ${apiKey}` } })
+  if (!response.ok) throw new ApiError(response.status, `Loading the file failed (${response.status}).`)
+  return response.blob()
 }
 
 // --- Dashboard (admin) ------------------------------------------------------------

@@ -12,11 +12,22 @@ function subscribe(listener: () => void) {
   }
 }
 
-export function navigate(path: string) {
+/** Go to `path`. The screen there can show `notice` (e.g. "Saved.") by reading it with currentNotice(). */
+export function navigate(path: string, notice?: string) {
   if (path !== window.location.pathname) {
-    window.history.pushState(null, '', path)
+    window.history.pushState(notice ? { notice } : null, '', path)
   }
   listeners.forEach((listener) => listener())
+}
+
+/** The notice passed to navigate() for the current screen, if any. */
+export function currentNotice(): string | null {
+  return (window.history.state as { notice?: string } | null)?.notice ?? null
+}
+
+/** Forget the notice, so that reloading or coming back doesn't show it again. */
+export function clearNotice() {
+  if (currentNotice() !== null) window.history.replaceState(null, '')
 }
 
 export function usePath(): string {

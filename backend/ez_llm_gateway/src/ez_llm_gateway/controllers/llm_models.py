@@ -17,7 +17,7 @@ from ez_llm_gateway.db.llm_models import (
     model_name_taken,
     update_llm_model,
 )
-from ez_llm_gateway.db.models import LLMModel, ModelStatus, ModelType
+from ez_llm_gateway.db.models import LLMModel, ModelStatus
 
 router = APIRouter(prefix="/llm-models", tags=["llm models"])
 
@@ -31,7 +31,8 @@ class LLMModelResponse(BaseModel):
     model_url: str
     input_cost: float | None
     output_cost: float | None
-    model_type: Literal["text", "image", "audio", "video"]
+    text_reason_output_cost: float
+    model_types: list[Literal["text", "image", "audio", "video"]]
     status: Literal["active", "inactive"]
 
 
@@ -43,9 +44,14 @@ class LLMModelUpdate(BaseModel):
     model_name: str = Field(min_length=1, max_length=255)
     model_description: str
     model_url: str = Field(max_length=2048)
-    input_cost: float | None = Field(ge=0, description="USD per 1M input tokens; null if unknown")
-    output_cost: float | None = Field(ge=0, description="USD per 1M output tokens; null if unknown")
-    model_type: Literal["text", "image", "audio", "video"]
+    input_cost: float | None = Field(default=0, ge=0, description="USD per 1M input tokens; null if unknown")
+    output_cost: float | None = Field(default=0, ge=0, description="USD per 1M output tokens; null if unknown")
+    text_reason_output_cost: float = Field(
+        default=0, ge=0, description="USD per 1M text reasoning output tokens (not covered by output_cost)"
+    )
+    model_types: list[Literal["text", "image", "audio", "video"]] = Field(
+        min_length=1, description="Every output type the model can produce"
+    )
     status: Literal["active", "inactive"]
 
 
@@ -57,7 +63,6 @@ def list_all_models(session: Session = Depends(get_session)) -> list[LLMModel]:
 
 def _model_fields(body: LLMModelUpdate) -> dict:
     fields = body.model_dump()
-    fields["model_type"] = ModelType(fields["model_type"])
     fields["status"] = ModelStatus(fields["status"])
     return fields
 
