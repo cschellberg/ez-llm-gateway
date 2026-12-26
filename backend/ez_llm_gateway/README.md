@@ -116,6 +116,10 @@ source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
 python src/main.py
 ```
 
+The dependencies are only in `.venv`, so without activating it `python` can't find them
+(`No module named 'uvicorn'`). To skip activation, run `.venv/bin/python src/main.py`
+(Windows: `.\.venv\Scripts\python.exe src\main.py`).
+
 The server listens on `HOST` and `PORT` from `env/.env` (defaults `127.0.0.1` and `8080`).
 Options: `--host` and `--port` override the configured values for one run, and `--reload` restarts
 the server when code changes. You can also call uvicorn directly:

@@ -147,5 +147,4 @@ if ($runTest -match "^[Yy]") { & $VenvPy -m pytest }
 
 Write-Host ""
 Write-Host "Done. Start the gateway with:"
-Write-Host "  .\.venv\Scripts\Activate.ps1"
-Write-Host "  python src/main.py"
+Write-Host "  .\.venv\Scripts\python.exe src\main.py"

@@ -81,6 +81,10 @@ source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
 python src/main.py                 # http://127.0.0.1:8080, health check at /health
 ```
 
+The dependencies are only in `.venv`, so without activating it `python` can't find them
+(`No module named 'uvicorn'`). To skip activation, run `.venv/bin/python src/main.py`
+(Windows: `.\.venv\Scripts\python.exe src\main.py`).
+
 **3. Start the frontend** (in another terminal):
 
 ```bash

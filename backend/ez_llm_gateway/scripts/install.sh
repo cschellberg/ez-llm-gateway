@@ -163,5 +163,4 @@ fi
 
 echo
 echo "Done. Start the gateway with:"
-echo "  source .venv/bin/activate   # or .venv/Scripts/activate on Git Bash"
-echo "  python src/main.py"
+echo "  ${VENV_PY#"$PROJECT_ROOT/"} src/main.py"
