@@ -21,6 +21,9 @@ frontend calls under a new prefix, add that prefix to the `proxy` in `frontend/v
 The spec also fixes these locations: secrets go in `env/.env` (git-ignored), installers in `scripts/`,
 the single test in `tests/`, and database code in `src/ez_llm_gateway/db/`.
 
+The three READMEs (repo root, backend, frontend) each have a Spanish version, `README.es.md`. Change
+both when you change one.
+
 ## Commands
 
 All commands run from the project root (`backend/ez_llm_gateway/`), using the venv at `.venv`

@@ -1,3 +1,5 @@
+**English** | [Español](README.es.md)
+
 # EZ LLM Gateway
 
 A small, self-hosted gateway in front of hosted LLM providers. Users chat through one API (or the
@@ -46,6 +48,7 @@ the backend needs no CORS setup.
 ```
 ez-llm-gateway/
 ├── README.md                    # this file
+├── README.es.md                 # Spanish version
 ├── backend/
 │   └── ez_llm_gateway/          # backend project root (run backend commands here)
 │       ├── src/ez_llm_gateway/  # the Python package (controllers, db, graph, ...)

@@ -1,3 +1,5 @@
+**English** | [Español](README.es.md)
+
 # EZ LLM Gateway
 
 Initial FastAPI application for the EZ LLM Gateway. At this stage it creates the configured database
@@ -292,8 +294,9 @@ Check the costs against the providers' pricing pages before relying on them.
 | `DELETE /llm-models/{id}` | admin API key | none | `204`, the row is removed; `404` if missing, `409` if the model is in the gateway (remove it there first) |
 
 Each model has `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types` and
-`status`. `PUT` is for correcting a model and for changing its status; nothing
-overwrites those edits, since the import only fills an empty table.
+`status`. `PUT` is for correcting a model and for changing its status. The
+import at startup never overwrites those edits, since it only fills an empty table;
+`POST /llm-models/import` does, for the models in its list.
 
 ## Gateway models
 

@@ -1,3 +1,5 @@
+**English** | [Español](README.es.md)
+
 # EZ LLM Gateway – Frontend
 
 React + TypeScript user interface for the EZ LLM Gateway, built with Vite. It has the
@@ -82,15 +84,15 @@ models.
   **Save** stores the changes and returns to the list, where a green message confirms it (errors such as a name another model
   already uses appear in red). **Cancel** returns to the list.
 
-The backend asks an LLM for models only once, to fill an empty table, so nothing overwrites these
-edits.
+The backend imports its `llm_models.json` by itself only when the table is empty, so a restart never
+overwrites these edits; **Import** does, for the models in the file.
 
 ### Dashboard (admin only)
 
 **Dashboard** (`/admin/dashboard`, in the header when the admin is signed in): a table of every
 gateway model with its successful invocations, failed invocations (in red when above zero), and
 daily cost: the cost of the tokens it used since 12 AM in your local time (input tokens × input cost
-plus output tokens × output cost, per 1M tokens; “—” if the model's price is unknown). A model with recorded errors has a **View errors**
+plus output tokens × output cost plus reasoning tokens × reasoning cost, per 1M tokens; “—” if the model's price is unknown). A model with recorded errors has a **View errors**
 button in the Errors column; it shows all of that model's errors (newest first, with the time) in a
 table at the bottom of the dashboard, closed with **Close**. Counts come from chat queries
 (`POST /chat`). **Refresh** reloads the numbers.
