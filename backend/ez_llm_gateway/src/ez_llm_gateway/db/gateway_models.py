@@ -1,8 +1,8 @@
 """Database access for the gateway_models table, plus the cached model list.
 
 The list returned by list_gateway_models_cached() (gateway_models joined with llm_models) is
-kept in memory. It is dropped whenever a session commits a change to a GatewayModel or LLMModel
-row, wherever that change comes from (the API, the initial LLM data fill, ...). The cache is per
+kept in memory. It is dropped whenever a session commits a change to a GatewayModel, LLMModel or
+LLMProvider row, wherever that change comes from (the API, the initial LLM data fill, ...). The cache is per
 process: with several uvicorn workers, each one keeps and clears its own copy.
 """
 import threading
@@ -11,7 +11,7 @@ from itertools import chain
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from ez_llm_gateway.db.models import GatewayModel, LLMModel
+from ez_llm_gateway.db.models import GatewayModel, LLMModel, LLMProvider
 
 _CHANGED_FLAG = "gateway_models_list_changed"
 
@@ -30,8 +30,8 @@ def get_gateway_model_by_name(session: Session, model_name: str) -> GatewayModel
     )
 
 
-def add_gateway_model(session: Session, llm_model: LLMModel, model_api_key: str) -> GatewayModel:
-    gateway_model = GatewayModel(llm_model=llm_model, model_api_key=model_api_key)
+def add_gateway_model(session: Session, llm_model: LLMModel) -> GatewayModel:
+    gateway_model = GatewayModel(llm_model=llm_model)
     session.add(gateway_model)
     session.commit()
     session.refresh(gateway_model)
@@ -44,13 +44,15 @@ def remove_gateway_model(session: Session, gateway_model: GatewayModel) -> None:
 
 
 def to_listing(gateway_model: GatewayModel) -> dict:
-    """One entry of the model list. The provider API key is deliberately left out."""
+    """One entry of the model list."""
     llm = gateway_model.llm_model
     return {
         "id": gateway_model.id,
         "model_name": llm.model_name,
         "model_description": llm.model_description,
-        "model_url": llm.model_url,
+        "provider_id": llm.provider_id,
+        "provider_name": llm.provider_name,
+        "external_url": llm.external_url,
         "input_cost": llm.input_cost,
         "output_cost": llm.output_cost,
         "text_reason_output_cost": llm.text_reason_output_cost,
@@ -82,13 +84,13 @@ def invalidate_gateway_models_cache() -> None:
         _cache_generation += 1
 
 
-# --- Cache invalidation on any committed change to either table ----------------
+# --- Cache invalidation on any committed change to these tables ----------------
 
 @event.listens_for(Session, "after_flush")
 def _note_changes(session: Session, _flush_context) -> None:
     # In after_flush, new/dirty/deleted still describe what was just flushed.
     if any(
-        isinstance(obj, (GatewayModel, LLMModel)) and (obj not in session.dirty or session.is_modified(obj))
+        isinstance(obj, (GatewayModel, LLMModel, LLMProvider)) and (obj not in session.dirty or session.is_modified(obj))
         for obj in chain(session.new, session.dirty, session.deleted)
     ):
         session.info[_CHANGED_FLAG] = True

@@ -4,9 +4,11 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { ChatPage } from './pages/ChatPage.tsx'
 import { DashboardPage } from './pages/DashboardPage.tsx'
 import { AddLlmModelPage, DuplicateLlmModelPage, EditLlmModelPage } from './pages/EditLlmModelPage.tsx'
+import { AddProviderPage, EditProviderPage } from './pages/EditProviderPage.tsx'
 import { GatewayModelsPage } from './pages/GatewayModelsPage.tsx'
 import { LlmModelsPage } from './pages/LlmModelsPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { ProvidersPage } from './pages/ProvidersPage.tsx'
 import { RegisterPage } from './pages/RegisterPage.tsx'
 import { Link } from './Link.tsx'
 import { navigate, usePath } from './navigation.ts'
@@ -23,17 +25,21 @@ const ROUTES: Record<string, ComponentType> = {
   '/admin/models/add': AddGatewayModelPage,
   '/admin/llm-models': LlmModelsPage,
   '/admin/llm-models/add': AddLlmModelPage,
+  '/admin/providers': ProvidersPage,
+  '/admin/providers/add': AddProviderPage,
   '/admin/dashboard': DashboardPage,
 }
 
 const EDIT_LLM_MODEL = /^\/admin\/llm-models\/(\d+)$/
 const DUPLICATE_LLM_MODEL = /^\/admin\/llm-models\/(\d+)\/duplicate$/
+const EDIT_PROVIDER = /^\/admin\/providers\/(\d+)$/
 
 export default function App() {
   const path = usePath()
   const session = useSession()
   const editMatch = EDIT_LLM_MODEL.exec(path)
   const duplicateMatch = DUPLICATE_LLM_MODEL.exec(path)
+  const providerMatch = EDIT_PROVIDER.exec(path)
   const Page = ROUTES[path] ?? LoginPage
 
   const signOut = () => {
@@ -51,6 +57,7 @@ export default function App() {
           {session && <Link to="/chat-window">Chat</Link>}
           {session?.role === 'admin' && <Link to="/admin/models">Gateway models</Link>}
           {session?.role === 'admin' && <Link to="/admin/llm-models">LLM models</Link>}
+          {session?.role === 'admin' && <Link to="/admin/providers">Providers</Link>}
           {session?.role === 'admin' && <Link to="/admin/dashboard">Dashboard</Link>}
           {session && <Link to="/change-password">Change password</Link>}
         </nav>
@@ -70,6 +77,8 @@ export default function App() {
           <EditLlmModelPage id={Number(editMatch[1])} />
         ) : duplicateMatch ? (
           <DuplicateLlmModelPage id={Number(duplicateMatch[1])} />
+        ) : providerMatch ? (
+          <EditProviderPage id={Number(providerMatch[1])} />
         ) : (
           <Page />
         )}

@@ -4,11 +4,14 @@
 
 - classify: on the first query of a session (or when the session's model is gone), an LLM
   decides the query's type (text, image, audio, video); the cheapest active gateway model that
-  can produce that type is chosen (a model can have several types). Later queries in the session keep that model. A request can switch to a
-  named gateway model, or requery: answer the last question again with a different model, the
+  can produce that type is chosen (a model can have several types). Later queries in the session keep that model. A request can name
+  the gateway model to use (the user's pick); the next request that names none is classified afresh.
+  Or it can requery: answer the last question again with a different model, the
   cheapest one of the same type that hasn't been queried for that question yet (queried_models).
   The model that answers becomes the session's model.
   A model with several types is kept too, but each query is classified to pick the type to answer with.
+  A query with attached files (graph/attachments.py) is always classified, and the session's model is
+  kept only if it can produce that type and read the files.
 - respond: for text, formats the conversation with a ChatPromptTemplate and calls the chosen model
   through its provider's OpenAI-compatible endpoint; for image, audio and video, generates a file
   (graph/media.py) that the answer refers to. Either way it records success or failure in
@@ -18,6 +21,7 @@ State is checkpointed per thread (one thread per user session), so the conversat
 chosen model survive between requests and restarts.
 """
 import logging
+from collections.abc import Sequence
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage
@@ -34,8 +38,16 @@ from ez_llm_gateway.config import get_settings
 from ez_llm_gateway.db.database import SessionLocal
 from ez_llm_gateway.db.metrics import record_failure, record_success, shorten_error
 from ez_llm_gateway.db.models import GatewayModel, LLMModel, ModelStatus
-from ez_llm_gateway.graph.media import generate_media, needs_script, save_media
-from ez_llm_gateway.graph.providers import provider_base_url
+from ez_llm_gateway.graph.attachments import (
+    attached_files,
+    file_kind,
+    latest_image,
+    messages_with_files,
+    query_with_files,
+    read_file,
+)
+from ez_llm_gateway.graph.media import InputFile, generate_media, needs_script, save_media
+from ez_llm_gateway.graph.providers import can_read
 from ez_llm_gateway.pricing import cheapest_first
 
 logger = logging.getLogger(__name__)
@@ -65,10 +77,11 @@ class ChatState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     model_name: str | None  # the gateway model this session uses
     model_type: str | None  # the output type being answered with, one of the model's types
+    model_picked: bool  # model_name was named by the user, not chosen by the gateway
     # Every model queried (answered or failed) for the session's last query; reset by a new query.
     queried_models: list[str]
     # Per-request inputs (overwritten by every request):
-    requested_model: str | None  # switch to this gateway model
+    requested_model: str | None  # answer with this gateway model
     requery: bool  # answer the last question again with a different model
 
 
@@ -124,10 +137,13 @@ def _helper_llm() -> ChatOpenAI:
     )
 
 
-def classify_query(query: str, previous_type: str | None = None) -> ModelTypeName:
+def classify_query(
+    query: str, previous_type: str | None = None, files: Sequence[dict[str, str]] = ()
+) -> ModelTypeName:
     """The output type the query asks for, decided by the configured LLM; 'text' if that fails.
 
-    previous_type is the type of the session's last answer, for follow-ups like "make it darker".
+    previous_type is the type of the session's last answer, for follow-ups like "make it darker"; files
+    are the ones attached to the query.
     """
     settings = get_settings()
     if not settings.llm_api_key:
@@ -140,6 +156,12 @@ def classify_query(query: str, previous_type: str | None = None) -> ModelTypeNam
                 f" The previous answer in this conversation was of type '{previous_type}': a request to "
                 "change or redo it has the same type."
             )
+        if files:
+            names = ", ".join(f"{file['name']} ({file_kind(file)})" for file in files)
+            context += (
+                f" The user attached these files: {names}. Changing a picture or making a new one from it is "
+                "'image'; describing, transcribing, summarizing or answering questions about a file is 'text'."
+            )
         classifier = _helper_llm().with_structured_output(QueryType, method="json_schema")
         result = (CLASSIFIER_PROMPT | classifier).invoke({"query": query, "context": context})
         return result.model_type
@@ -150,25 +172,41 @@ def classify_query(query: str, previous_type: str | None = None) -> ModelTypeNam
 
 # --- Media answers ------------------------------------------------------------------
 
-def _media_prompt(messages: list[AnyMessage]) -> str:
-    """The last query, preceded by the session's earlier ones so that follow-ups make sense."""
-    queries = [message.text for message in messages if isinstance(message, HumanMessage)]
-    if len(queries) < 2:
-        return queries[-1]
-    earlier = "\n".join(f"- {query}" for query in queries[:-1])
-    return (
-        f"Earlier requests in this conversation, for context only:\n{earlier}\n\n"
-        f"Fulfil this request now:\n{queries[-1]}"
-    )
+def _media_request(
+    kind: str, model_name: str, messages: list[AnyMessage], user_id: int
+) -> tuple[str, list[InputFile]]:
+    """The prompt and input files for the last query, preceded by the session's earlier queries so that
+    follow-ups make sense. For an image without one attached, the conversation's latest image goes along,
+    so that it can be modified further."""
+    queries = [message for message in messages if isinstance(message, HumanMessage)]
+    prompt, files = query_with_files(user_id, queries[-1])
+    if len(queries) > 1:
+        earlier = "\n".join(f"- {query.text}" for query in queries[:-1])
+        prompt = (
+            f"Earlier requests in this conversation, for context only:\n{earlier}\n\n"
+            f"Fulfil this request now:\n{prompt}"
+        )
+    if kind == "image" and not files and can_read(model_name, "image"):
+        latest = latest_image(messages)
+        image = read_file(user_id, latest) if latest else None
+        if image is not None:
+            files = [image]
+            prompt += (
+                "\n\n(The attached image is the latest one in this conversation. If the request is to change "
+                "it or refers to it, work from it; otherwise ignore it.)"
+            )
+    return prompt, files
 
 
-def _speech_script(messages: list[AnyMessage]) -> str:
+def _speech_script(messages: list[AnyMessage], user_id: int) -> str:
     """The words to say for the last query, written by the configured LLM; the query itself if that fails."""
     query = _last_query(messages) or ""
     if not get_settings().llm_api_key:
         return query
     try:
-        return (SCRIPT_PROMPT | _helper_llm()).invoke({"messages": messages}).text.strip() or query
+        helper = get_settings().llm_model
+        prepared = messages_with_files(user_id, messages, lambda kind: can_read(helper, kind))
+        return (SCRIPT_PROMPT | _helper_llm()).invoke({"messages": prepared}).text.strip() or query
     except Exception as exc:
         logger.warning("Writing the speech script failed (%s); reading the query aloud", exc)
         return query
@@ -178,8 +216,12 @@ def _media_answer(
     kind: str, model_name: str, api_key: str, base_url: str, messages: list[AnyMessage], user_id: int
 ) -> AIMessage:
     """Generate an image, audio clip or video and store it; the message refers to the file."""
-    script = _speech_script(messages) if kind == "audio" and needs_script(model_name) else None
-    media = generate_media(kind, model_name, api_key, base_url, script or _media_prompt(messages))
+    script, files = None, []
+    if kind == "audio" and needs_script(model_name):
+        script = prompt = _speech_script(messages, user_id)
+    else:
+        prompt, files = _media_request(kind, model_name, messages, user_id)
+    media = generate_media(kind, model_name, api_key, base_url, prompt, files)
     return AIMessage(
         content=media.text or script or f"Generated {kind}.",
         usage_metadata=media.usage or None,
@@ -199,16 +241,51 @@ def _find(models: list[GatewayModel], name: str) -> GatewayModel | None:
     return next((m for m in models if m.llm_model.model_name == name), None)
 
 
-def _cheapest(models: list[GatewayModel], model_type: str, exclude: list[str] = ()) -> GatewayModel | None:
+def _reads(model: GatewayModel, model_type: str, files: Sequence[dict[str, str]]) -> bool:
+    """Whether the model can work from these files to answer with this type."""
+    name = model.llm_model.model_name
+    if model_type == "audio" and needs_script(name):
+        return True  # it only gets the words to say, which LLM_MODEL writes from the files
+    return all(can_read(name, file_kind(file)) for file in files)
+
+
+def _no_model(model_type: str, files: Sequence[dict[str, str]]) -> str:
+    kinds = " and ".join(sorted({file_kind(file) for file in files} - {"text"}))
+    reading = f" that can read {kinds} files" if kinds else ""
+    return f"The gateway has no active {model_type} model{reading} for this query."
+
+
+def _cheapest(
+    models: list[GatewayModel],
+    model_type: str,
+    exclude: Sequence[str] = (),
+    files: Sequence[dict[str, str]] = (),
+) -> GatewayModel | None:
     candidates = [
         m
         for m in models
         if model_type in m.llm_model.model_types
         and m.llm_model.status == ModelStatus.ACTIVE
         and m.llm_model.model_name not in exclude
+        and _reads(m, model_type, files)
     ]
     ordered = cheapest_first(candidates, lambda m: (m.llm_model.input_cost, m.llm_model.output_cost))
     return ordered[0] if ordered else None
+
+
+def _choose(
+    models: list[GatewayModel], model_type: str, messages: list[AnyMessage], exclude: Sequence[str] = ()
+) -> GatewayModel | None:
+    """The cheapest model that can answer the last query. For an image in a conversation that already has
+    one, preferably a model that can modify it."""
+    files = attached_files(_last_query_message(messages))
+    if model_type == "image":
+        if isinstance(messages[-1], AIMessage):
+            messages = messages[:-1]  # the answer that a requery replaces
+        latest = latest_image(messages)
+        if latest and (chosen := _cheapest(models, model_type, exclude, [*files, latest])):
+            return chosen
+    return _cheapest(models, model_type, exclude, files)
 
 
 def _type_for(model: GatewayModel, wanted: str | None) -> str:
@@ -217,11 +294,13 @@ def _type_for(model: GatewayModel, wanted: str | None) -> str:
     return wanted if wanted in types else types[0]
 
 
+def _last_query_message(messages: list[AnyMessage]) -> HumanMessage | None:
+    return next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+
+
 def _last_query(messages: list[AnyMessage]) -> str | None:
-    for message in reversed(messages):
-        if isinstance(message, HumanMessage):
-            return message.text
-    return None
+    message = _last_query_message(messages)
+    return message.text if message else None
 
 
 def token_counts(usage: dict | None) -> dict[str, int | None]:
@@ -261,6 +340,7 @@ def classify(state: ChatState) -> dict:
     current = state.get("model_name")
     updates: dict = {}
     model_type = state.get("model_type")  # the session's type so far
+    files = attached_files(_last_query_message(messages))
 
     with SessionLocal() as session:
         models = _gateway_models(session)
@@ -276,13 +356,14 @@ def classify(state: ChatState) -> dict:
                 if chosen is None:
                     raise ChatError(404, f"{requested} is not a gateway model.")
             else:
-                model_type = model_type or classify_query(query)
-                chosen = _cheapest(models, model_type, exclude=queried)
+                model_type = model_type or classify_query(query, files=files)
+                chosen = _choose(models, model_type, messages, exclude=queried)
                 if chosen is None:
                     raise ChatError(
                         409,
-                        f"Every active {model_type} model in the gateway has already been queried "
-                        "with this question.",
+                        f"Every active {model_type} model in the gateway "
+                        f"{'that can read the attached files ' if files else ''}"
+                        "has already been queried with this question.",
                     )
             name = chosen.llm_model.model_name
             updates["queried_models"] = queried if name in queried else [*queried, name]
@@ -292,19 +373,23 @@ def classify(state: ChatState) -> dict:
                 if chosen is None:
                     raise ChatError(404, f"{requested} is not a gateway model.")
                 if len(chosen.llm_model.model_types) > 1:
-                    model_type = classify_query(_last_query(messages) or "", model_type)
-            elif current and (kept := _find(models, current)) is not None:
-                chosen = kept  # keep the session's model
-                if len(kept.llm_model.model_types) > 1:
-                    model_type = classify_query(_last_query(messages) or "", model_type)
+                    model_type = classify_query(_last_query(messages) or "", model_type, files)
             else:
-                model_type = classify_query(_last_query(messages) or "")
-                chosen = _cheapest(models, model_type)
+                kept = None if state.get("model_picked") or not current else _find(models, current)
+                if kept is None or files or len(kept.llm_model.model_types) > 1:
+                    model_type = classify_query(_last_query(messages) or "", model_type, files)
+                if kept is not None and (
+                    not files or (model_type in kept.llm_model.model_types and _reads(kept, model_type, files))
+                ):
+                    chosen = kept  # keep the model the gateway chose for the session
+                else:
+                    chosen = _choose(models, model_type, messages)
                 if chosen is None:
-                    raise ChatError(409, f"The gateway has no active {model_type} model for this query.")
+                    raise ChatError(409, _no_model(model_type, files))
             updates["queried_models"] = [chosen.llm_model.model_name]  # a new query starts the list
 
         updates["model_name"] = chosen.llm_model.model_name
+        updates["model_picked"] = bool(requested)
         updates["model_type"] = _type_for(chosen, model_type)
     return updates
 
@@ -317,11 +402,20 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
         )
         if gateway_model is None:
             raise ChatError(409, f"{model_name} is no longer in the gateway.")
-        base_url = provider_base_url(model_name)
-        if base_url is None:
-            # The query stays in the session (keep_query) so another model can be tried.
+        provider = gateway_model.llm_model.provider
+        base_url, api_key = provider.external_url, provider.api_key
+        # In both cases the query stays in the session (keep_query) so another model can be tried.
+        if not base_url:
             raise ChatError(
-                502, f"The gateway doesn't know which provider serves {model_name}.", keep_query=True
+                502,
+                f"{model_name} can't be called: no external URL is stored for its provider {provider.provider_name}.",
+                keep_query=True,
+            )
+        if not api_key:
+            raise ChatError(
+                502,
+                f"{model_name} can't be called: no API key is stored for its provider {provider.provider_name}.",
+                keep_query=True,
             )
 
         messages = state["messages"]
@@ -331,23 +425,24 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
             messages = messages[:-1]
 
         kind = state["model_type"]
+        user_id = config["configurable"]["user_id"]
         try:
             if kind == "text":
                 chat_model = ChatOpenAI(
                     model=model_name,
-                    api_key=gateway_model.model_api_key,
+                    api_key=api_key,
                     base_url=base_url,
                     timeout=MODEL_TIMEOUT_SECONDS,
                     max_retries=1,
                 )
-                answer = (CHAT_PROMPT | chat_model).invoke({"messages": messages})
+                prepared = messages_with_files(user_id, messages, lambda file: can_read(model_name, file))
+                answer = (CHAT_PROMPT | chat_model).invoke({"messages": prepared})
             else:
-                user_id = config["configurable"]["user_id"]
                 answer = _media_answer(
-                    kind, model_name, gateway_model.model_api_key, base_url, messages, user_id
+                    kind, model_name, api_key, base_url, messages, user_id
                 )
         except Exception as exc:
-            short = shorten_error(str(exc), secret=gateway_model.model_api_key)
+            short = shorten_error(str(exc), secret=api_key)
             record_failure(session, gateway_model.id, short)
             logger.warning("Gateway model %s failed: %s", model_name, short)
             detail = f"{model_name} failed: {short}" if short else f"{model_name} failed."

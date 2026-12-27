@@ -14,6 +14,7 @@ import { clearNotice, currentNotice, navigate } from '../navigation.ts'
 import { formatPrice } from '../pricing.ts'
 import type { Session } from '../session.ts'
 import { AdminOnly } from './admin.tsx'
+import { TestModelDialog } from './TestModelDialog.tsx'
 
 export function LlmModelsPage() {
   return <AdminOnly title="LLM models">{(session) => <LlmModelsList session={session} />}</AdminOnly>
@@ -26,13 +27,20 @@ function LlmModelsList({ session }: { session: Session }) {
   // Delete takes two clicks: the first asks for confirmation in place of the buttons.
   const [confirming, setConfirming] = useState<number | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
+  // The model whose test popup is open.
+  const [testing, setTesting] = useState<ModelInfo | null>(null)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   // '' (no type selected) shows every model.
   const [typeFilter, setTypeFilter] = useState<ModelType | ''>('')
+  const [activeOnly, setActiveOnly] = useState(false)
   const filterId = useId()
-  const shown = models?.filter((model) => !typeFilter || model.model_types.includes(typeFilter)) ?? null
+  const shown =
+    models?.filter(
+      (model) =>
+        (!typeFilter || model.model_types.includes(typeFilter)) && (!activeOnly || model.status === 'active'),
+    ) ?? null
 
   useEffect(clearNotice, [])
 
@@ -132,8 +140,8 @@ function LlmModelsList({ session }: { session: Session }) {
       <p className="hint intro">
         The models available to the gateway (the backend fills an empty list from llm_models.json). Use
         Add model to enter a new one, Edit to correct one, Duplicate
-        to add a new one starting from its values, and Delete to remove one. Export saves all models,
-        whatever the type filter shows, to a JSON file on the server. Import reads such a file from your computer: new
+        to add a new one starting from its values, Test to try one, and Delete to remove one. Export saves all models,
+        whatever the filters show, to a JSON file on the server. Import reads such a file from your computer: new
         models are added, and models with the same name are updated.
       </p>
       {error && <Alert kind="error">{error}</Alert>}
@@ -143,27 +151,45 @@ function LlmModelsList({ session }: { session: Session }) {
         <p className="hint">No models yet. The backend imports them from init_files/llm_models.json when it starts.</p>
       )}
       {models !== null && models.length > 0 && (
-        <div className="field filter">
-          <label htmlFor={filterId}>Type</label>
-          <select
-            id={filterId}
-            value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.target.value as ModelType | '')
-              setConfirming(null)
-            }}
-          >
-            <option value="">All types</option>
-            {MODEL_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
+        <div className="filters">
+          <div className="field filter">
+            <label htmlFor={filterId}>Type</label>
+            <select
+              id={filterId}
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value as ModelType | '')
+                setConfirming(null)
+              }}
+            >
+              <option value="">All types</option>
+              {MODEL_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="toggle" role="group" aria-label="Status">
+            {[false, true].map((value) => (
+              <button
+                key={String(value)}
+                type="button"
+                className={`toggle-option${activeOnly === value ? '' : ' secondary'}`}
+                aria-pressed={activeOnly === value}
+                onClick={() => {
+                  setActiveOnly(value)
+                  setConfirming(null)
+                }}
+              >
+                {value ? 'Active only' : 'All models'}
+              </button>
             ))}
-          </select>
+          </div>
         </div>
       )}
       {shown !== null && models !== null && models.length > 0 && shown.length === 0 && (
-        <p className="hint">No {typeFilter} models.</p>
+        <p className="hint">No {[activeOnly && 'active', typeFilter].filter(Boolean).join(' ')} models.</p>
       )}
       {shown !== null && shown.length > 0 && (
         <div className="table-scroll">
@@ -234,6 +260,14 @@ function LlmModelsList({ session }: { session: Session }) {
                         </button>
                         <button
                           type="button"
+                          className="secondary"
+                          aria-label={`Test ${model.model_name}`}
+                          onClick={() => setTesting(model)}
+                        >
+                          Test
+                        </button>
+                        <button
+                          type="button"
                           className="danger"
                           disabled={deleting !== null}
                           aria-label={`Delete ${model.model_name}`}
@@ -250,6 +284,7 @@ function LlmModelsList({ session }: { session: Session }) {
           </table>
         </div>
       )}
+      {testing && <TestModelDialog apiKey={session.apiKey} model={testing} onClose={() => setTesting(null)} />}
     </section>
   )
 }

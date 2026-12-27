@@ -11,9 +11,12 @@ const proxy = {
   '/auth': { target: backendUrl, changeOrigin: true },
   '/gateway-models': { target: backendUrl, changeOrigin: true },
   '/llm-models': { target: backendUrl, changeOrigin: true },
+  '/llm-providers': { target: backendUrl, changeOrigin: true },
   // Exactly /chat (a key starting with ^ is a regex), so the /chat-window screen isn't forwarded.
   '^/chat$': { target: backendUrl, changeOrigin: true },
-  // Images, audio and video generated in a chat.
+  // Uploads of files to send with a query.
+  '^/chat/files': { target: backendUrl, changeOrigin: true },
+  // Images, audio and video generated in a chat, and the uploaded files.
   '^/chat/media/': { target: backendUrl, changeOrigin: true },
 }
 

@@ -555,7 +555,7 @@
           "llm models"
         ],
         "summary": "Export Models",
-        "description": "Write every model (active and inactive, sorted by name) to a new JSON file in <app home>/model_exports.\n\nThe file is a list of models with the fields that POST /llm-models accepts, so without the id.",
+        "description": "Write every model (active and inactive, sorted by name) to a new JSON file in <app home>/model_exports.\n\nThe file is a list of models in the format that POST /llm-models/import accepts: each has its provider's\nname and URL instead of ids. API keys are not exported.",
         "operationId": "export_models_llm_models_export_post",
         "responses": {
           "201": {
@@ -582,14 +582,14 @@
           "llm models"
         ],
         "summary": "Import Models",
-        "description": "Add or update models from a list in the format of an export file, matched by model_name.\n\nA cost left out of the list is 0 for a new model and stays as it is for an existing one. Models that\naren't in the list are left alone. If any entry is invalid, nothing is imported.",
+        "description": "Add or update models from a list in the format of an export file, matched by model_name.\n\nA cost left out of the list is 0 for a new model and stays as it is for an existing one. Models that\naren't in the list are left alone. Providers that don't exist yet are added, without an API key. If any entry is invalid, nothing is imported.",
         "operationId": "import_models_llm_models_import_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/LLMModelUpdate"
+                  "$ref": "#/components/schemas/LLMModelImport"
                 },
                 "type": "array",
                 "title": "Body"
@@ -801,6 +801,336 @@
         }
       }
     },
+    "/llm-models/{model_id}/test": {
+      "post": {
+        "tags": [
+          "llm models"
+        ],
+        "summary": "Test Model",
+        "description": "Send a fixed, very simple query to the model with the API key stored for its provider.\n\nThe model is really called, so the provider charges for it: text models answer one word; image, audio\nand video models generate a small file, which is discarded. The model itself isn't changed.",
+        "operationId": "test_model_llm_models__model_id__test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMModelTestResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/llm-providers": {
+      "get": {
+        "tags": [
+          "llm providers"
+        ],
+        "summary": "List Providers",
+        "description": "All providers, sorted by name.",
+        "operationId": "list_providers_llm_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LLMProviderResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Providers Llm Providers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "llm providers"
+        ],
+        "summary": "Add Provider",
+        "operationId": "add_provider_llm_providers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMProviderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/llm-providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "llm providers"
+        ],
+        "summary": "Get Provider",
+        "operationId": "get_provider_llm_providers__provider_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMProviderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "llm providers"
+        ],
+        "summary": "Update Provider",
+        "description": "Replace a provider's name and URL and, if api_key is given, its API key.",
+        "operationId": "update_provider_llm_providers__provider_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMProviderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMProviderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "llm providers"
+        ],
+        "summary": "Delete Provider",
+        "description": "Delete a provider. Its models must be deleted or moved to another provider first (409).",
+        "operationId": "delete_provider_llm_providers__provider_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/files": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Upload Chat File",
+        "description": "Upload a file to send with a query: text, an image (PNG, JPEG, WebP) or audio (MP3, WAV).\n\nThe request body is the file itself (not a form). At most 10 MB, or 1 MB for text. The type is taken\nfrom the contents. Put the response in `files` of POST /chat.",
+        "operationId": "upload_chat_file_chat_files_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The file's original name",
+              "title": "Name"
+            },
+            "description": "The file's original name"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is too large"
+          },
+          "422": {
+            "description": "Unusable file"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/chat": {
       "post": {
         "tags": [
@@ -853,7 +1183,7 @@
           "chat"
         ],
         "summary": "Chat Media",
-        "description": "An image, audio clip or video generated in one of the caller's own chats (media_url of POST /chat).",
+        "description": "A file from the caller's own chats: generated (media_url of POST /chat) or uploaded.",
         "operationId": "chat_media_chat_media__file_name__get",
         "security": [
           {
@@ -898,18 +1228,11 @@
             "minLength": 1,
             "title": "Model Name",
             "description": "model_name of an active model in llm_models"
-          },
-          "model_api_key": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Model Api Key",
-            "description": "Provider API key used to call this model"
           }
         },
         "type": "object",
         "required": [
-          "model_name",
-          "model_api_key"
+          "model_name"
         ],
         "title": "AddGatewayModelRequest"
       },
@@ -931,6 +1254,33 @@
           "new_password"
         ],
         "title": "ChangePasswordRequest"
+      },
+      "ChatFile": {
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "title": "File Name",
+            "description": "The file_name that POST /chat/files returned"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "What to call the file in the query, e.g. its original name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_name"
+        ],
+        "title": "ChatFile"
       },
       "ChatRequest": {
         "properties": {
@@ -970,7 +1320,17 @@
               }
             ],
             "title": "Model Name",
-            "description": "Switch the session to this gateway model (for this and later queries)."
+            "description": "Answer with this gateway model. Leave out to let the gateway choose: it keeps the model it chose earlier in the session, or classifies the query if there is none or the last one was named here."
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChatFile"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Files",
+            "description": "Files to send with the query, uploaded with POST /chat/files (its responses can be used here as they are). To modify an image, attach it and say in the query what to change; later queries can change the result further without attaching it again.",
+            "default": []
           },
           "requery": {
             "type": "boolean",
@@ -1125,9 +1485,18 @@
             "type": "string",
             "title": "Model Description"
           },
-          "model_url": {
+          "provider_id": {
+            "type": "integer",
+            "title": "Provider Id"
+          },
+          "provider_name": {
             "type": "string",
-            "title": "Model Url"
+            "title": "Provider Name"
+          },
+          "external_url": {
+            "type": "string",
+            "title": "External Url",
+            "description": "Base URL of the provider's API"
           },
           "input_cost": {
             "anyOf": [
@@ -1182,7 +1551,9 @@
           "id",
           "model_name",
           "model_description",
-          "model_url",
+          "provider_id",
+          "provider_name",
+          "external_url",
           "input_cost",
           "output_cost",
           "text_reason_output_cost",
@@ -1223,106 +1594,7 @@
         ],
         "title": "LLMModelExportResponse"
       },
-      "LLMModelImportResponse": {
-        "properties": {
-          "added": {
-            "type": "integer",
-            "title": "Added"
-          },
-          "updated": {
-            "type": "integer",
-            "title": "Updated",
-            "description": "Number of models in the file that already existed"
-          }
-        },
-        "type": "object",
-        "required": [
-          "added",
-          "updated"
-        ],
-        "title": "LLMModelImportResponse"
-      },
-      "LLMModelResponse": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "model_name": {
-            "type": "string",
-            "title": "Model Name"
-          },
-          "model_description": {
-            "type": "string",
-            "title": "Model Description"
-          },
-          "model_url": {
-            "type": "string",
-            "title": "Model Url"
-          },
-          "input_cost": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Cost"
-          },
-          "output_cost": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Cost"
-          },
-          "text_reason_output_cost": {
-            "type": "number",
-            "title": "Text Reason Output Cost"
-          },
-          "model_types": {
-            "items": {
-              "type": "string",
-              "enum": [
-                "text",
-                "image",
-                "audio",
-                "video"
-              ]
-            },
-            "type": "array",
-            "title": "Model Types"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "active",
-              "inactive"
-            ],
-            "title": "Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "model_name",
-          "model_description",
-          "model_url",
-          "input_cost",
-          "output_cost",
-          "text_reason_output_cost",
-          "model_types",
-          "status"
-        ],
-        "title": "LLMModelResponse"
-      },
-      "LLMModelUpdate": {
+      "LLMModelImport": {
         "properties": {
           "model_name": {
             "type": "string",
@@ -1333,11 +1605,6 @@
           "model_description": {
             "type": "string",
             "title": "Model Description"
-          },
-          "model_url": {
-            "type": "string",
-            "maxLength": 2048,
-            "title": "Model Url"
           },
           "input_cost": {
             "anyOf": [
@@ -1396,18 +1663,348 @@
               "inactive"
             ],
             "title": "Status"
+          },
+          "provider_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Provider Name",
+            "description": "Added to llm_providers if it's new"
+          },
+          "external_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "title": "External Url",
+            "description": "Base URL of the provider's OpenAI-compatible API, used only if the provider is new",
+            "default": ""
           }
         },
         "type": "object",
         "required": [
           "model_name",
           "model_description",
-          "model_url",
+          "model_types",
+          "status",
+          "provider_name"
+        ],
+        "title": "LLMModelImport",
+        "description": "A model in an export file. It names its provider, since ids differ between databases."
+      },
+      "LLMModelImportResponse": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated",
+            "description": "Number of models in the file that already existed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "updated"
+        ],
+        "title": "LLMModelImportResponse"
+      },
+      "LLMModelResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "model_name": {
+            "type": "string",
+            "title": "Model Name"
+          },
+          "model_description": {
+            "type": "string",
+            "title": "Model Description"
+          },
+          "provider_id": {
+            "type": "integer",
+            "title": "Provider Id"
+          },
+          "provider_name": {
+            "type": "string",
+            "title": "Provider Name"
+          },
+          "external_url": {
+            "type": "string",
+            "title": "External Url",
+            "description": "Base URL of the provider's API"
+          },
+          "input_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cost"
+          },
+          "output_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cost"
+          },
+          "text_reason_output_cost": {
+            "type": "number",
+            "title": "Text Reason Output Cost"
+          },
+          "model_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "video"
+              ]
+            },
+            "type": "array",
+            "title": "Model Types"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "model_name",
+          "model_description",
+          "provider_id",
+          "provider_name",
+          "external_url",
+          "input_cost",
+          "output_cost",
+          "text_reason_output_cost",
           "model_types",
           "status"
         ],
+        "title": "LLMModelResponse"
+      },
+      "LLMModelTestResponse": {
+        "properties": {
+          "successful": {
+            "type": "boolean",
+            "title": "Successful"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why the test failed, in at most two sentences"
+          }
+        },
+        "type": "object",
+        "required": [
+          "successful"
+        ],
+        "title": "LLMModelTestResponse"
+      },
+      "LLMModelUpdate": {
+        "properties": {
+          "model_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Model Name"
+          },
+          "model_description": {
+            "type": "string",
+            "title": "Model Description"
+          },
+          "input_cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cost",
+            "description": "USD per 1M input tokens; null if unknown",
+            "default": 0
+          },
+          "output_cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cost",
+            "description": "USD per 1M output tokens; null if unknown",
+            "default": 0
+          },
+          "text_reason_output_cost": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Text Reason Output Cost",
+            "description": "USD per 1M text reasoning output tokens (not covered by output_cost)",
+            "default": 0
+          },
+          "model_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "video"
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Model Types",
+            "description": "Every output type the model can produce"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "title": "Status"
+          },
+          "provider_id": {
+            "type": "integer",
+            "title": "Provider Id",
+            "description": "id of the model's provider in llm_providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_name",
+          "model_description",
+          "model_types",
+          "status",
+          "provider_id"
+        ],
         "title": "LLMModelUpdate",
         "description": "All editable fields of an llm_models row (the id can't be changed). Also used to add a model."
+      },
+      "LLMProviderCreate": {
+        "properties": {
+          "provider_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Provider Name"
+          },
+          "external_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https?://\\S+$",
+            "title": "External Url",
+            "description": "Base URL of the provider's OpenAI-compatible API, where its models are called, e.g. https://api.openai.com/v1"
+          },
+          "api_key": {
+            "type": "string",
+            "title": "Api Key",
+            "description": "The key this provider's models are called with",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_name",
+          "external_url"
+        ],
+        "title": "LLMProviderCreate"
+      },
+      "LLMProviderResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "provider_name": {
+            "type": "string",
+            "title": "Provider Name"
+          },
+          "external_url": {
+            "type": "string",
+            "title": "External Url"
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "title": "Has Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider_name",
+          "external_url",
+          "has_api_key"
+        ],
+        "title": "LLMProviderResponse",
+        "description": "The API key is deliberately left out: has_api_key tells whether there is one."
+      },
+      "LLMProviderUpdate": {
+        "properties": {
+          "provider_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Provider Name"
+          },
+          "external_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https?://\\S+$",
+            "title": "External Url",
+            "description": "Base URL of the provider's OpenAI-compatible API, where its models are called, e.g. https://api.openai.com/v1"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key",
+            "description": "Leave out (or null) to keep the stored key; an empty string removes it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_name",
+          "external_url"
+        ],
+        "title": "LLMProviderUpdate"
       },
       "LoginRequest": {
         "properties": {
@@ -1502,6 +2099,38 @@
           "user"
         ],
         "title": "Role"
+      },
+      "UploadedFile": {
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "title": "File Name",
+            "description": "The file_name that POST /chat/files returned"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "What to call the file in the query, e.g. its original name"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_name",
+          "mime_type"
+        ],
+        "title": "UploadedFile"
       },
       "UserStatusRequest": {
         "properties": {

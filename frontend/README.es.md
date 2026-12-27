@@ -28,18 +28,25 @@ Al cerrar sesión (arriba a la derecha) se elimina la clave de API guardada.
 **Chat** (`/chat-window`, en la cabecera para cualquier usuario con la sesión iniciada): escriba una
 consulta en el cuadro de texto y haga clic en **Submit** (enviar), o pulse Intro; Mayús+Intro añade una
 línea nueva. La consulta va al grafo de estados del backend (`POST /chat`), que elige el modelo adecuado
-más barato de la pasarela para la primera consulta y lo sigue usando. La conversación y las respuestas
+más barato de la pasarela para la primera consulta y lo sigue usando. Para elegir usted el modelo,
+selecciónelo en la lista desplegable **Model** (modelo), que muestra todos los modelos de la pasarela con
+sus tipos: sus consultas irán a él hasta que cambie la selección. Al volver a **Automatic** (automático, la
+opción predeterminada), la pasarela clasifica la siguiente consulta y vuelve a elegir. La conversación y las respuestas
 aparecen en la sección situada encima del cuadro de texto, con el modelo que respondió a cada una. Las
 imágenes, el audio y el vídeo se muestran o se reproducen ahí mismo, con un enlace **Download**
 (descargar).
 
-**Submit to another model** (enviar a otro modelo) repite la última consulta con el modelo más barato
-del mismo tipo que aún no la haya recibido; la respuesta nueva reemplaza a la anterior e indica a qué
+**Attach files** (adjuntar archivos) añade a la consulta hasta 5 archivos de texto, imagen (PNG, JPEG, WebP)
+o audio (MP3, WAV) (`POST /chat/files`). Para modificar una imagen, adjúntela y describa el cambio; después
+puede seguir pidiendo cambios sobre el resultado sin volver a adjuntarla.
+
+**Submit to another model** (enviar a otro modelo) repite la última consulta con el modelo
+seleccionado en la lista o, si no hay ninguno o ya la ha recibido, con el modelo más barato del mismo tipo que aún no la haya recibido; la respuesta nueva reemplaza a la anterior e indica a qué
 otros modelos se consultó, y el chat sigue usando el modelo nuevo. Si un modelo falla, la consulta
 permanece en el chat (marcada como "No answer", sin respuesta) para que pueda enviarla a otro modelo.
 
 El backend recuerda la conversación, así que las preguntas de seguimiento tienen contexto. **New chat**
-(chat nuevo) empieza de cero con una sesión nueva (y una nueva elección de modelo). Los errores aparecen
+(chat nuevo) empieza de cero con una sesión nueva (y la lista vuelve a **Automatic**). Los errores aparecen
 en rojo y la consulta fallida vuelve al cuadro de texto. Al recargar la página también se inicia un chat
 nuevo.
 
@@ -59,8 +66,8 @@ rechaza sus peticiones).
   ordenada del más barato al más caro, por coste de entrada y luego por coste de salida (por 1M de tokens);
   un modelo con varios tipos aparece en cada uno de ellos. Los modelos con algún coste desconocido van al
   final. Los modelos cuyos costes de entrada, salida y razonamiento son todos 0 llevan “(free)” (gratis)
-  después del nombre. La descripción, el coste y la URL del modelo elegido (se abre en una pestaña nueva)
-  aparecen debajo de la lista. Introduzca la clave de API del proveedor para ese modelo y haga clic en
+  después del nombre. La descripción, el coste y el proveedor del modelo elegido, con la URL de la API de este,
+  aparecen debajo de la lista. Su proveedor debe tener una clave de API guardada (pantalla **Providers**); después, haga clic en
   **Save** (guardar), o en **Cancel** (cancelar) para volver a la lista. Los errores (por ejemplo, que el
   modelo ya esté en la pasarela) aparecen en rojo; cuando se guarda correctamente se muestra “Model
   successfully saved to gateway.” en verde.
@@ -80,23 +87,29 @@ los modelos.
   - **Type** (tipo), la lista desplegable situada encima de la tabla, limita la lista a los modelos que
     pueden producir texto, imagen, audio o vídeo; empieza en **All types** (todos los tipos), que muestra
     todos los modelos.
+  - **All models** (todos los modelos, la opción predeterminada) y **Active only** (solo activos), junto a la
+    lista **Type**, permiten ver todos los modelos o solo los activos; los dos filtros se aplican a la vez.
   - **Add model** (añadir un modelo, `/admin/llm-models/add`) abre el formulario vacío: **Save** añade el
     modelo (se rechaza un nombre que ya esté en uso) y vuelve a la lista.
   - **Edit** (editar), en cada fila, abre el modelo para modificarlo.
   - **Duplicate** (duplicar), en cada fila (`/admin/llm-models/<id>/duplicate`), abre el formulario para
     añadir un modelo con los valores de ese modelo: cambie el nombre y todo lo que sea distinto, y **Save**
     lo añade como un modelo nuevo.
+  - **Test** (probar), en cada fila, abre una ventana emergente: haga clic en **Submit** (enviar) para mandar al
+    modelo una consulta muy sencilla con la clave de API guardada para su proveedor. Muestra **Successful**
+    (correcto) en verde o **Unsuccessful** (fallido) en rojo, con el motivo. El proveedor
+    cobra la consulta. **Close** (cerrar) cierra la ventana.
   - **Delete** (eliminar), en cada fila, pregunta "Delete permanently?" (¿eliminar definitivamente?) en la
     propia fila; **Yes, delete** (sí, eliminar) quita el modelo de `llm_models` y **Cancel** lo conserva.
     Si un modelo está en la pasarela, primero hay que quitarlo de ella.
-  - **Export** (exportar) guarda todos los modelos, sea cual sea el filtro **Type**, en
+  - **Export** (exportar) guarda todos los modelos, sean cuales sean los filtros, en
     `model_exports/llm_models_<fecha y hora>.json` en la carpeta del backend y muestra el nombre del archivo.
   - **Import** (importar) abre un cuadro de diálogo para elegir un archivo JSON con ese mismo formato, como
     una exportación o el `llm_models.json` del backend. Los modelos con un nombre nuevo se añaden, los que
     ya existen se actualizan y los que no están en el archivo se quedan como están. Si alguna entrada no es
     válida, no se importa nada y se muestran los errores.
 - **Edit LLM model** (editar un modelo LLM, `/admin/llm-models/<id>`): todos los campos del modelo (el ID es
-  de solo lectura). En **Types** (tipos), marque todos los tipos de salida que el modelo puede producir (al
+  de solo lectura). Elija su proveedor en la lista **Provider**. En **Types** (tipos), marque todos los tipos de salida que el modelo puede producir (al
   menos uno). Los costes de entrada y de salida son números en USD por 1M de tokens (0 en un modelo nuevo);
   deje uno vacío si se desconoce o si el modelo no se cobra por token (por ejemplo, si se cobra por imagen).
   El coste de salida del razonamiento de texto es el precio de los tokens de razonamiento (0 de forma
@@ -106,6 +119,18 @@ los modelos.
 El backend importa su archivo `llm_models.json` por sí mismo solo cuando la tabla está vacía, así que un
 reinicio nunca sobrescribe estos cambios; **Import** sí los sobrescribe en los modelos que estén en el
 archivo.
+
+### Proveedores (solo para el administrador)
+
+Aparece en la cabecera como **Providers** cuando el administrador ha iniciado sesión.
+
+- **Providers** (proveedores, `/admin/providers`): todos los proveedores, cada uno con un botón **Edit** (editar) y
+  otro **Delete** (eliminar), que pide confirmación. No se puede eliminar un proveedor que aún tenga modelos LLM.
+  **Add provider** (añadir un proveedor) está en la parte superior.
+- **Add / Edit provider** (`/admin/providers/add`, `/admin/providers/<id>`): el nombre, la URL externa (la URL base de la API
+  del proveedor compatible con OpenAI, a la que se envían las consultas) y la clave
+  de API. La clave guardada nunca se muestra: deje el campo vacío para conservarla o marque la casilla para
+  eliminarla.
 
 ### Panel de control (solo para el administrador)
 
@@ -143,7 +168,7 @@ npm run dev
 Abra <http://localhost:3000>.
 
 El frontend se ejecuta en el puerto **3000**. El servidor de Vite reenvía al backend, en el puerto **8080**,
-todas las peticiones que empiezan por `/auth`, `/gateway-models`, `/llm-models` y `/chat/media/`, además de
+todas las peticiones que empiezan por `/auth`, `/gateway-models`, `/llm-models`, `/llm-providers`, `/chat/files` y `/chat/media/`, además de
 la propia `/chat`, de modo que el navegador solo se comunica con el puerto 3000 y el backend no necesita
 configurar CORS. Para usar un backend en otra dirección, defina `BACKEND_URL`:
 
@@ -167,9 +192,9 @@ src/
 ├── main.tsx              # punto de entrada
 ├── App.tsx               # cabecera, navegación, elige la pantalla según la URL actual
 ├── pages/                # Login, Register, ChangePassword, GatewayModels, AddGatewayModel,
-│                         # LlmModels, EditLlmModel, Chat, Dashboard
+│                         # LlmModels, TestModelDialog, EditLlmModel, Providers, EditProvider, Chat, Dashboard
 │                         # (admin.tsx: restringe el acceso al administrador)
-├── api.ts                # llamadas al backend (/auth, /gateway-models, /llm-models, /chat)
+├── api.ts                # llamadas al backend (/auth, /gateway-models, /llm-models, /llm-providers, /chat)
 ├── session.ts            # usuario con la sesión iniciada y clave de API en localStorage
 ├── navigation.ts, Link.tsx  # enrutamiento mínimo en el cliente
 ├── components.tsx        # campo de formulario, alerta, cuadro de la clave de API

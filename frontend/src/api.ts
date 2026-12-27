@@ -21,7 +21,9 @@ const FIELD_LABELS: Record<string, string> = {
   old_password: 'Current password',
   new_password: 'New password',
   model_description: 'Description',
-  model_url: 'URL',
+  provider_id: 'Provider',
+  provider_name: 'Provider name',
+  external_url: 'External URL',
   input_cost: 'Input cost',
   output_cost: 'Output cost',
   text_reason_output_cost: 'Text reasoning output cost',
@@ -29,8 +31,8 @@ const FIELD_LABELS: Record<string, string> = {
   status: 'Status',
   model_name: 'Model',
   query: 'Query',
+  files: 'Files',
   session_id: 'Session',
-  model_api_key: 'API key',
 }
 
 // Validation issues shown at most; an imported file can have hundreds.
@@ -72,14 +74,13 @@ async function send<T>(method: Method, path: string, body?: unknown, apiKey?: st
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+  return receive<T>(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+}
 
+async function receive<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    response = await fetch(path, init)
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Is the backend running on port 8080?')
   }
@@ -138,7 +139,10 @@ export interface ModelInfo {
   id: number
   model_name: string
   model_description: string
-  model_url: string
+  provider_id: number
+  provider_name: string
+  /** Base URL of the provider's API; empty if unknown. */
+  external_url: string
   /** USD per 1 million input tokens; null if unknown. */
   input_cost: number | null
   /** USD per 1 million output tokens; null if unknown. */
@@ -158,8 +162,9 @@ export function listActiveLlmModels(apiKey: string) {
   return send<ModelInfo[]>('GET', '/llm-models/active', undefined, apiKey)
 }
 
-export function addGatewayModel(apiKey: string, modelName: string, modelApiKey: string) {
-  return send<ModelInfo>('POST', '/gateway-models', { model_name: modelName, model_api_key: modelApiKey }, apiKey)
+/** Add a model to the gateway (400 if no API key is stored for its provider). */
+export function addGatewayModel(apiKey: string, modelName: string) {
+  return send<ModelInfo>('POST', '/gateway-models', { model_name: modelName }, apiKey)
 }
 
 export function removeGatewayModel(apiKey: string, modelName: string) {
@@ -170,7 +175,7 @@ export function removeGatewayModel(apiKey: string, modelName: string) {
 
 // --- LLM models editor (admin) -------------------------------------------------
 
-export type LlmModelUpdate = Omit<ModelInfo, 'id'>
+export type LlmModelUpdate = Omit<ModelInfo, 'id' | 'provider_name' | 'external_url'>
 
 export function listLlmModels(apiKey: string) {
   return send<ModelInfo[]>('GET', '/llm-models', undefined, apiKey)
@@ -214,6 +219,51 @@ export function importLlmModels(apiKey: string, fileText: string) {
   return send<{ added: number; updated: number }>('POST', '/llm-models/import', models, apiKey)
 }
 
+/** Send a fixed, simple query to the model with the API key stored for its provider. */
+export function testLlmModel(apiKey: string, id: number) {
+  return send<{ successful: boolean; error: string | null }>('POST', `/llm-models/${id}/test`, undefined, apiKey)
+}
+
+// --- Providers (admin) -----------------------------------------------------------
+
+/** A provider from llm_providers. Its API key is never returned. */
+export interface LlmProvider {
+  id: number
+  provider_name: string
+  /** Base URL of the provider's OpenAI-compatible API, where its models are called. */
+  external_url: string
+  has_api_key: boolean
+}
+
+export interface LlmProviderUpdate {
+  provider_name: string
+  external_url: string
+  /** null keeps the stored key; an empty string removes it. */
+  api_key: string | null
+}
+
+export function listLlmProviders(apiKey: string) {
+  return send<LlmProvider[]>('GET', '/llm-providers', undefined, apiKey)
+}
+
+export function getLlmProvider(apiKey: string, id: number) {
+  return send<LlmProvider>('GET', `/llm-providers/${id}`, undefined, apiKey)
+}
+
+/** Add a provider (409 if the name is already used). */
+export function addLlmProvider(apiKey: string, provider: LlmProviderUpdate & { api_key: string }) {
+  return send<LlmProvider>('POST', '/llm-providers', provider, apiKey)
+}
+
+export function updateLlmProvider(apiKey: string, id: number, provider: LlmProviderUpdate) {
+  return send<LlmProvider>('PUT', `/llm-providers/${id}`, provider, apiKey)
+}
+
+/** Delete a provider (409 if it still has models). */
+export function deleteLlmProvider(apiKey: string, id: number) {
+  return send<void>('DELETE', `/llm-providers/${id}`, undefined, apiKey)
+}
+
 // --- Chat ----------------------------------------------------------------------
 
 export interface ChatResponse {
@@ -229,20 +279,66 @@ export interface ChatResponse {
   queried_models: string[]
 }
 
-/** Send a query to the gateway's state graph. Leave out sessionId to start a new session. */
-export function sendChat(apiKey: string, query: string, sessionId: string | null) {
-  return send<ChatResponse>('POST', '/chat', { query, session_id: sessionId ?? undefined }, apiKey)
+/** A file uploaded to send with a query. */
+export interface ChatFile {
+  file_name: string
+  name: string
+  mime_type: string
+}
+
+// The backend's limits (graph/attachments.py).
+export const MAX_CHAT_FILES = 5
+const MAX_CHAT_FILE_MB = 10
+
+/** Upload a text, image or audio file; the backend works out its type and rejects any other. */
+export async function uploadChatFile(apiKey: string, file: File): Promise<ChatFile> {
+  if (file.size > MAX_CHAT_FILE_MB * 1024 * 1024) {
+    throw new Error(`Files can be at most ${MAX_CHAT_FILE_MB} MB.`)
+  }
+  const query = new URLSearchParams({ name: file.name })
+  return receive<ChatFile>(`/chat/files?${query}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${apiKey}` },
+    body: file,
+  })
+}
+
+/** Where to get an uploaded file (see getChatMedia). */
+export const chatFileUrl = (file: ChatFile) => `/chat/media/${file.file_name}`
+
+/**
+ * Send a query to the gateway's state graph, with any uploaded files. Leave out sessionId to start a
+ * new session. modelName is the gateway model to answer with; with null the gateway chooses.
+ */
+export function sendChat(
+  apiKey: string,
+  query: string,
+  files: ChatFile[],
+  sessionId: string | null,
+  modelName: string | null,
+) {
+  return send<ChatResponse>(
+    'POST',
+    '/chat',
+    { query, files, session_id: sessionId ?? undefined, model_name: modelName ?? undefined },
+    apiKey,
+  )
 }
 
 /**
- * Ask the session's last query again with a model that hasn't been queried with it yet (the
- * cheapest one of the same type). The model that answers becomes the session's model.
+ * Ask the session's last query again with modelName or, if it's null, with a model that hasn't been
+ * queried with it yet (the cheapest one of the same type). The model that answers becomes the session's model.
  */
-export function requeryChat(apiKey: string, sessionId: string) {
-  return send<ChatResponse>('POST', '/chat', { session_id: sessionId, requery: true }, apiKey)
+export function requeryChat(apiKey: string, sessionId: string, modelName: string | null) {
+  return send<ChatResponse>(
+    'POST',
+    '/chat',
+    { session_id: sessionId, requery: true, model_name: modelName ?? undefined },
+    apiKey,
+  )
 }
 
-/** The file of an image, audio or video answer. It needs the API key, so it can't be used as a plain src. */
+/** The file of an image, audio or video answer, or an uploaded one. It needs the API key, so it can't be used as a plain src. */
 export async function getChatMedia(apiKey: string, mediaUrl: string): Promise<Blob> {
   const response = await fetch(mediaUrl, { headers: { Authorization: `Bearer ${apiKey}` } })
   if (!response.ok) throw new ApiError(response.status, `Loading the file failed (${response.status}).`)

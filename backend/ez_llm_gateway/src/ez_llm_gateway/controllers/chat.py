@@ -1,17 +1,36 @@
-"""Chat endpoint: send a query through the gateway's state graph."""
+"""Chat endpoints: attach files and send a query through the gateway's state graph."""
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from langchain_core.messages import HumanMessage, RemoveMessage
 from pydantic import BaseModel, Field, model_validator
 
 from ez_llm_gateway.auth import get_current_user
 from ez_llm_gateway.db.models import User
+from ez_llm_gateway.graph.attachments import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    AttachmentError,
+    resolve_attachments,
+    save_attachment,
+)
 from ez_llm_gateway.graph.media import find_media
 from ez_llm_gateway.graph.state_graph import ChatError
 
 router = APIRouter(tags=["chat"])
+
+
+class ChatFile(BaseModel):
+    file_name: str = Field(description="The file_name that POST /chat/files returned")
+    name: str | None = Field(
+        default=None, max_length=255, description="What to call the file in the query, e.g. its original name"
+    )
+
+
+class UploadedFile(ChatFile):
+    mime_type: str
 
 
 class ChatRequest(BaseModel):
@@ -26,7 +45,15 @@ class ChatRequest(BaseModel):
     )
     model_name: str | None = Field(
         default=None,
-        description="Switch the session to this gateway model (for this and later queries).",
+        description="Answer with this gateway model. Leave out to let the gateway choose: it keeps the model it "
+        "chose earlier in the session, or classifies the query if there is none or the last one was named here.",
+    )
+    files: list[ChatFile] = Field(
+        default=[],
+        max_length=MAX_FILES,
+        description="Files to send with the query, uploaded with POST /chat/files (its responses can be used "
+        "here as they are). To modify an image, attach it and say in the query what to change; later queries "
+        "can change the result further without attaching it again.",
     )
     requery: bool = Field(
         default=False,
@@ -38,8 +65,8 @@ class ChatRequest(BaseModel):
     @model_validator(mode="after")
     def _query_or_requery(self) -> "ChatRequest":
         if self.requery:
-            if self.query:
-                raise ValueError("Leave out query when requery is true; the last query is asked again")
+            if self.query or self.files:
+                raise ValueError("Leave out query and files when requery is true; the last query is asked again")
             if not self.session_id:
                 raise ValueError("requery needs the session_id of an existing session")
         elif not self.query or not self.query.strip():
@@ -67,13 +94,59 @@ class ChatResponse(BaseModel):
     )
 
 
+@router.post(
+    "/chat/files",
+    response_model=UploadedFile,
+    status_code=status.HTTP_201_CREATED,
+    responses={413: {"description": "The file is too large"}, 422: {"description": "Unusable file"}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def upload_chat_file(
+    request: Request,
+    name: str | None = Query(default=None, max_length=255, description="The file's original name"),
+    user: User = Depends(get_current_user),
+) -> UploadedFile:
+    """Upload a file to send with a query: text, an image (PNG, JPEG, WebP) or audio (MP3, WAV).
+
+    The request body is the file itself (not a form). At most 10 MB, or 1 MB for text. The type is taken
+    from the contents. Put the response in `files` of POST /chat.
+    """
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_FILE_BYTES:
+            raise HTTPException(
+                status_code=413, detail=f"Files can be at most {MAX_FILE_BYTES // 1024**2} MB."
+            )
+    try:
+        saved = await run_in_threadpool(save_attachment, user.id, bytes(data))
+    except AttachmentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return UploadedFile(name=name or saved["file_name"], **saved)
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_user)) -> ChatResponse:
     session_id = body.session_id or uuid.uuid4().hex
     # Sessions are per user: another user's session_id opens a different, empty thread.
     config = {"configurable": {"thread_id": f"user-{user.id}:{session_id}", "user_id": user.id}}
     graph = request.app.state.chat_graph
-    query = None if body.requery else HumanMessage(content=body.query.strip(), id=uuid.uuid4().hex)
+    try:
+        files = resolve_attachments(user.id, [(file.file_name, file.name) for file in body.files])
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"File not found: {exc}") from None
+    except AttachmentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    query = None
+    if not body.requery:
+        query = HumanMessage(
+            content=body.query.strip(), id=uuid.uuid4().hex, additional_kwargs={"files": files} if files else {}
+        )
     before = graph.get_state(config).values
     inputs = {
         "messages": [query] if query else [],
@@ -84,7 +157,11 @@ def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_u
         state = graph.invoke(inputs, config)
     except ChatError as exc:
         # The session keeps the model that answered last, not one that failed.
-        rollback = {"model_name": before.get("model_name"), "model_type": before.get("model_type")}
+        rollback = {
+            "model_name": before.get("model_name"),
+            "model_type": before.get("model_type"),
+            "model_picked": before.get("model_picked") or False,
+        }
         if not exc.keep_query:
             # Nothing was queried: leave the session as it was before this request. (With
             # keep_query the query and queried_models stay, so another model can be tried.)
@@ -108,7 +185,7 @@ def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_u
 
 @router.get("/chat/media/{file_name}", response_class=FileResponse)
 def chat_media(file_name: str, user: User = Depends(get_current_user)) -> FileResponse:
-    """An image, audio clip or video generated in one of the caller's own chats (media_url of POST /chat)."""
+    """A file from the caller's own chats: generated (media_url of POST /chat) or uploaded."""
     found = find_media(user.id, file_name)
     if found is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")

@@ -6,7 +6,7 @@
   was shut down in September 2026, so only Google models can answer with video.
 
 Files are stored in <app home>/media/user-<id>/ and served by GET /chat/media/{file_name}; the chat
-checkpoints only keep the file name.
+checkpoints only keep the file name. Files the user attaches (graph/attachments.py) are stored there too.
 """
 import base64
 import io
@@ -14,15 +14,17 @@ import re
 import time
 import uuid
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 from openai import OpenAI
 
-from ez_llm_gateway.config import GEMINI_OPENAI_BASE_URL, MEDIA_DIR
+from ez_llm_gateway.config import MEDIA_DIR
 
-GOOGLE_API_URL = "https://generativelanguage.googleapis.com/v1beta"
+GOOGLE_API_HOST = "generativelanguage.googleapis.com"
+GOOGLE_API_URL = f"https://{GOOGLE_API_HOST}/v1beta"
 GOOGLE_API_REVISION = "2026-05-20"  # the response format parsed below (steps with content blocks)
 GOOGLE_VOICE = "Kore"
 OPENAI_VOICE = "alloy"
@@ -40,7 +42,10 @@ EXTENSIONS = {
     "audio/mpeg": "mp3",
     "video/mp4": "mp4",
     "video/webm": "webm",
+    "text/plain": "txt",  # only attached by users
 }
+# Images the providers accept as input.
+IMAGE_INPUT_TYPES = ("image/png", "image/jpeg", "image/webp")
 _MIME_ALIASES = {"audio/mp3": "audio/mpeg", "audio/x-wav": "audio/wav", "image/jpg": "image/jpeg"}
 _FILE_NAME = re.compile(r"[0-9a-f]{32}\.(%s)" % "|".join(EXTENSIONS.values()))
 
@@ -57,28 +62,51 @@ class Media:
     usage: dict | None = None  # like LangChain's usage_metadata
 
 
+@dataclass
+class InputFile:
+    """An image or audio file to work from, e.g. the picture to modify."""
+
+    name: str
+    mime_type: str
+    data: bytes
+
+
 def needs_script(model_name: str) -> bool:
     """Text-to-speech models read their input aloud word for word, so they need the exact words."""
     return "tts" in model_name.lower()
 
 
-def generate_media(kind: str, model_name: str, api_key: str, base_url: str, prompt: str) -> Media:
-    """Generate one image, audio clip or video ('kind') for the prompt."""
-    if base_url == GEMINI_OPENAI_BASE_URL:
-        return _google(kind, model_name, api_key, prompt)
+def generate_media(
+    kind: str, model_name: str, api_key: str, base_url: str, prompt: str, files: Sequence[InputFile] = ()
+) -> Media:
+    """Generate one image, audio clip or video ('kind') for the prompt, working from the files if any."""
+    if httpx.URL(base_url).host == GOOGLE_API_HOST:
+        return _google(kind, model_name, api_key, prompt, files)
     client = OpenAI(api_key=api_key, base_url=base_url, timeout=TIMEOUT_SECONDS[kind], max_retries=0)
     if kind == "image":
-        return _openai_image(client, model_name, prompt)
+        return _openai_image(client, model_name, prompt, files)
     if kind == "audio":
-        return _openai_audio(client, model_name, prompt)
+        return _openai_audio(client, model_name, prompt, files)
     raise MediaError("The gateway can only generate video with Google models.")
 
 
 # --- Google (Interactions API) -----------------------------------------------------
 
-def _google(kind: str, model_name: str, api_key: str, prompt: str) -> Media:
+def _google(kind: str, model_name: str, api_key: str, prompt: str, files: Sequence[InputFile]) -> Media:
     deadline = time.monotonic() + TIMEOUT_SECONDS[kind]
     body: dict = {"model": model_name, "input": prompt, "response_format": {"type": kind}}
+    if files:
+        body["input"] = [
+            {"type": "text", "text": prompt},
+            *(
+                {
+                    "type": file.mime_type.split("/")[0],
+                    "mime_type": file.mime_type,
+                    "data": base64.b64encode(file.data).decode("ascii"),
+                }
+                for file in files
+            ),
+        ]
     if kind == "video":
         # Videos can be too large for an inline answer; Google must store the video for this.
         body["response_format"]["delivery"] = "uri"
@@ -155,8 +183,22 @@ def _google_file(client: httpx.Client, uri: str, deadline: float) -> bytes:
 
 # --- OpenAI and compatible providers -------------------------------------------------
 
-def _openai_image(client: OpenAI, model_name: str, prompt: str) -> Media:
-    result = client.images.generate(model=model_name, prompt=prompt)
+def _openai_image(client: OpenAI, model_name: str, prompt: str, files: Sequence[InputFile]) -> Media:
+    if any(file.mime_type not in IMAGE_INPUT_TYPES for file in files):
+        raise MediaError("This model can't make an image from an audio file.")
+    if files:
+        if client.base_url.host != "api.openai.com":  # e.g. xAI's edit endpoint isn't compatible
+            raise MediaError("The gateway can only modify images with OpenAI and Google models.")
+        result = client.images.edit(
+            model=model_name,
+            prompt=prompt,
+            image=[
+                (f"image-{number}.{EXTENSIONS[file.mime_type]}", file.data, file.mime_type)
+                for number, file in enumerate(files, start=1)
+            ],
+        )
+    else:
+        result = client.images.generate(model=model_name, prompt=prompt)
     image = result.data[0] if result.data else None
     if image is not None and image.b64_json:
         data = base64.b64decode(image.b64_json)
@@ -167,7 +209,7 @@ def _openai_image(client: OpenAI, model_name: str, prompt: str) -> Media:
     usage = result.usage
     return Media(
         data=data,
-        mime_type=_image_type(data),
+        mime_type=image_type(data),
         usage=usage
         and {
             "input_tokens": usage.input_tokens or 0,
@@ -177,7 +219,7 @@ def _openai_image(client: OpenAI, model_name: str, prompt: str) -> Media:
     )
 
 
-def _openai_audio(client: OpenAI, model_name: str, prompt: str) -> Media:
+def _openai_audio(client: OpenAI, model_name: str, prompt: str, files: Sequence[InputFile]) -> Media:
     if needs_script(model_name):
         speech = client.audio.speech.create(
             model=model_name, voice=OPENAI_VOICE, input=prompt, response_format="mp3"
@@ -187,7 +229,12 @@ def _openai_audio(client: OpenAI, model_name: str, prompt: str) -> Media:
         model=model_name,
         modalities=["text", "audio"],
         audio={"voice": OPENAI_VOICE, "format": "wav"},
-        messages=[{"role": "user", "content": prompt}],
+        messages=[
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": prompt}, *map(content_part, files)] if files else prompt,
+            }
+        ],
     )
     audio = completion.choices[0].message.audio if completion.choices else None
     if audio is None:
@@ -206,7 +253,16 @@ def _openai_audio(client: OpenAI, model_name: str, prompt: str) -> Media:
     )
 
 
-def _image_type(data: bytes) -> str:
+def content_part(file: InputFile) -> dict:
+    """An image or audio file as a chat completions content part."""
+    data = base64.b64encode(file.data).decode("ascii")
+    if file.mime_type.startswith("image/"):
+        return {"type": "image_url", "image_url": {"url": f"data:{file.mime_type};base64,{data}"}}
+    audio_format = "wav" if file.mime_type == "audio/wav" else "mp3"
+    return {"type": "input_audio", "input_audio": {"data": data, "format": audio_format}}
+
+
+def image_type(data: bytes) -> str:
     if data.startswith(b"\x89PNG"):
         return "image/png"
     if data.startswith(b"\xff\xd8"):
@@ -245,6 +301,11 @@ def save_media(user_id: int, media: Media) -> dict[str, str]:
     mime_type = _MIME_ALIASES.get(mime_type, mime_type)
     if mime_type not in EXTENSIONS:
         raise MediaError(f"The model returned an unsupported file type ({mime_type or 'unknown'}).")
+    return store_file(user_id, data, mime_type)
+
+
+def store_file(user_id: int, data: bytes, mime_type: str) -> dict[str, str]:
+    """Write a file of one of the types in EXTENSIONS to the user's folder, under a new name."""
     folder = _user_dir(user_id)
     folder.mkdir(parents=True, exist_ok=True)
     file_name = f"{uuid.uuid4().hex}.{EXTENSIONS[mime_type]}"

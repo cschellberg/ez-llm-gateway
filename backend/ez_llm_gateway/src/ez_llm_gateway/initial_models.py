@@ -1,7 +1,7 @@
 """Fills an empty llm_models table from init_files/llm_models.json.
 
 Runs from the installer and whenever the backend starts, but only while the table is empty: after
-that the admin maintains the models. The file has the format written by POST /llm-models/export.
+that the admin maintains the models. Their providers are added to llm_providers. The file has the format written by POST /llm-models/export.
 """
 import json
 import logging
@@ -11,9 +11,9 @@ from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
 from ez_llm_gateway.config import APP_HOME
-from ez_llm_gateway.controllers.llm_models import LLMModelUpdate
+from ez_llm_gateway.controllers.llm_models import LLMModelImport, model_fields
 from ez_llm_gateway.db.database import SessionLocal
-from ez_llm_gateway.db.llm_models import add_llm_models, llm_models_exist
+from ez_llm_gateway.db.llm_models import import_llm_models, llm_models_exist
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +36,8 @@ def import_initial_models() -> int:
             return 0
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-            models = TypeAdapter(list[LLMModelUpdate]).validate_python(data)
-            add_llm_models(session, [model.model_dump() for model in models])
+            models = TypeAdapter(list[LLMModelImport]).validate_python(data)
+            import_llm_models(session, [model_fields(model) for model in models])
         except (OSError, ValueError, IntegrityError) as exc:  # ValueError: bad JSON or failed validation
             logger.error("No models were imported from %s: %s", path, exc)
             return 0

@@ -21,8 +21,8 @@ The repository has two parts:
 - **LLM model catalog** (`llm_models`): imported from `init_files/llm_models.json` when the table is
   empty, then maintained by the admin (add, edit, delete, filter by type). Each model has a type
   (text, image, audio, video), a status, and input and output costs in USD per 1M tokens.
-- **Gateway models**: the admin chooses which catalog models the gateway offers and stores the
-  provider API key for each one (it is never returned by the API).
+- **Gateway models**: the admin chooses which catalog models the gateway offers. The API key is stored
+  once per provider (it is never returned by the API).
 - **Chat**: a LangGraph state graph classifies the query's type, uses the cheapest active gateway
   model of that type, and keeps the conversation per session. **Submit to another model** asks the
   same question again with a model that hasn't answered it yet.
@@ -98,8 +98,8 @@ npm run dev                        # http://localhost:3000
 
 **4. Sign in as the admin.** The temporary password is in
 `backend/ez_llm_gateway/email/<admin email>.txt`. Log in with it at <http://localhost:3000>; you are
-asked to choose a new password, and the file is deleted. Then add models to the gateway with their
-provider API keys, and start chatting.
+asked to choose a new password, and the file is deleted. Then store your provider API
+keys under **Providers**, add models to the gateway and start chatting.
 
 ## Development
 

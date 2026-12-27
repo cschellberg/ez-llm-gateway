@@ -42,6 +42,25 @@ class ModelStatus(str, enum.Enum):
     INACTIVE = "inactive"
 
 
+class LLMProvider(Base):
+    """A company whose models are in llm_models, maintained by the admin."""
+
+    __tablename__ = "llm_providers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    # Base URL of the provider's OpenAI-compatible API, where its models are called. Empty only for a
+    # provider that an import or a migration added without knowing it.
+    external_url: Mapped[str] = mapped_column(String(2048), default="")
+    # The key the provider's models are called with; empty if there is none. Stored as given (it must be
+    # sent to the provider) and never returned by the API.
+    api_key: Mapped[str] = mapped_column(Text, default="")
+
+    @property
+    def has_api_key(self) -> bool:
+        return bool(self.api_key)
+
+
 class LLMModel(Base):
     """A commonly used online model, initially imported from init_files/llm_models.json, then maintained by the admin."""
 
@@ -50,7 +69,9 @@ class LLMModel(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     model_description: Mapped[str] = mapped_column(Text)
-    model_url: Mapped[str] = mapped_column(String(2048))
+    # Always set. (SQLite can't add a NOT NULL column, so in databases from before llm_providers existed
+    # the column itself allows NULL.)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("llm_providers.id"), index=True)
     # Prices in USD per 1 million tokens, 0 by default; None if unknown or the model isn't priced per
     # token (evaluates_none: an explicit None is stored as NULL instead of becoming the default).
     input_cost: Mapped[float | None] = mapped_column(
@@ -75,6 +96,16 @@ class LLMModel(Base):
         default=ModelStatus.ACTIVE,
     )
 
+    provider: Mapped[LLMProvider] = relationship(lazy="joined")
+
+    @property
+    def provider_name(self) -> str:
+        return self.provider.provider_name
+
+    @property
+    def external_url(self) -> str:
+        return self.provider.external_url
+
     @validates("model_types")
     def _normalize_model_types(self, _key: str, types: list[str]) -> list[str]:
         """Known types only, without duplicates, in the order of ModelType."""
@@ -91,10 +122,9 @@ class GatewayModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     llm_model_id: Mapped[int] = mapped_column(ForeignKey("llm_models.id"), unique=True, index=True)
-    # The provider API key used to call this model. Stored as given (it must be sent to the provider).
-    model_api_key: Mapped[str] = mapped_column(Text)
 
     llm_model: Mapped[LLMModel] = relationship(lazy="joined")
+
     # Removing a model from the gateway also removes its metrics. The ORM does the delete (SQLite
     # doesn't enforce foreign keys by default); ondelete=CASCADE covers PostgreSQL/MySQL too.
     metrics: Mapped["GatewayModelMetrics | None"] = relationship(

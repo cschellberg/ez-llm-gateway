@@ -1,4 +1,5 @@
 """SQLAlchemy engine, session factory and database helpers."""
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -7,6 +8,9 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from ez_llm_gateway.config import get_settings
+
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -76,15 +80,20 @@ def init_db() -> None:
     _split_llm_costs()
     _convert_model_type_to_list()
     _add_reasoning_columns()
+    _link_models_to_providers()
+    _move_keys_to_providers()
+    _correct_provider_urls()
     _drop_removed_columns()
 
 
 # Columns that older versions created and that are gone from the models (create_all never drops).
 _REMOVED_COLUMNS = {
     "gateway_model_metrics": ["last_error_message"],  # moved to gateway_errors
+    "gateway_models": ["model_api_key"],  # moved to llm_providers.api_key by _move_keys_to_providers
     "llm_models": [
         "costs",  # split into input_cost and output_cost by _split_llm_costs
         "model_type",  # became the list model_types in _convert_model_type_to_list
+        "model_url",  # replaced by the provider's external_url in _link_models_to_providers
     ],
 }
 
@@ -136,6 +145,89 @@ def _add_reasoning_columns() -> None:
         ):
             if column not in {c["name"] for c in inspector.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+
+
+def _link_models_to_providers() -> None:
+    """Older versions kept a URL per model (llm_models.model_url): give every model a provider instead."""
+    columns = {c["name"] for c in inspect(engine).get_columns("llm_models")}
+    if "model_url" not in columns:
+        return
+    from ez_llm_gateway.graph.providers import infer_provider
+
+    with engine.begin() as conn:
+        if "provider_id" not in columns:
+            reference = "REFERENCES llm_providers (id)"
+            if engine.dialect.name == "sqlite":  # can only add a foreign key along with its column
+                conn.execute(text(f"ALTER TABLE llm_models ADD COLUMN provider_id INTEGER {reference}"))
+            else:
+                conn.execute(text("ALTER TABLE llm_models ADD COLUMN provider_id INTEGER"))
+                conn.execute(text(f"ALTER TABLE llm_models ADD FOREIGN KEY (provider_id) {reference}"))
+            conn.execute(text("CREATE INDEX ix_llm_models_provider_id ON llm_models (provider_id)"))
+        ids = {
+            name.lower(): row_id
+            for row_id, name in conn.execute(text("SELECT id, provider_name FROM llm_providers"))
+        }
+        unlinked = text("SELECT id, model_name, model_url FROM llm_models WHERE provider_id IS NULL ORDER BY model_name")
+        for row_id, model_name, model_url in conn.execute(unlinked).all():
+            name, url = infer_provider(model_name, model_url or "")
+            if name.lower() not in ids:
+                conn.execute(
+                    text("INSERT INTO llm_providers (provider_name, external_url, api_key) VALUES (:name, :url, '')"),
+                    {"name": name, "url": url},
+                )
+                ids[name.lower()] = conn.execute(
+                    text("SELECT id FROM llm_providers WHERE provider_name = :name"), {"name": name}
+                ).scalar_one()
+            conn.execute(
+                text("UPDATE llm_models SET provider_id = :provider WHERE id = :id"),
+                {"provider": ids[name.lower()], "id": row_id},
+            )
+
+
+def _move_keys_to_providers() -> None:
+    """Older versions kept an API key per gateway model: give each provider without a key its models' key."""
+    if "model_api_key" not in {c["name"] for c in inspect(engine).get_columns("gateway_models")}:
+        return
+    query = text(
+        "SELECT p.id, p.provider_name, p.api_key, m.model_name, g.model_api_key FROM gateway_models g "
+        "JOIN llm_models m ON m.id = g.llm_model_id JOIN llm_providers p ON p.id = m.provider_id "
+        "WHERE g.model_api_key <> '' ORDER BY g.id DESC"
+    )
+    with engine.begin() as conn:
+        keys: dict[int, str] = {}
+        for provider_id, provider_name, provider_key, model_name, model_key in conn.execute(query).all():
+            if provider_id not in keys:
+                keys[provider_id] = provider_key or model_key  # its own, else that of the model added last
+                if not provider_key:
+                    conn.execute(
+                        text("UPDATE llm_providers SET api_key = :key WHERE id = :id"),
+                        {"key": model_key, "id": provider_id},
+                    )
+            if model_key != keys[provider_id]:
+                logger.warning(
+                    "%s had a different API key than its provider %s; it now uses the provider's",
+                    model_name,
+                    provider_name,
+                )
+
+
+# external_url first held the page where the provider's API keys are created: page -> base URL of its API.
+_KEY_PAGES = {
+    "https://platform.openai.com/api-keys": "https://api.openai.com/v1",
+    "https://platform.claude.com/keys/api-keys": "https://api.anthropic.com/v1/",
+    "https://aistudio.google.com/api-keys": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "https://console.mistral.ai/api-keys": "https://api.mistral.ai/v1",
+    "https://console.x.ai/team/default/api-keys": "https://api.x.ai/v1",
+}
+
+
+def _correct_provider_urls() -> None:
+    with engine.begin() as conn:
+        for page, base_url in _KEY_PAGES.items():
+            conn.execute(
+                text("UPDATE llm_providers SET external_url = :base_url WHERE external_url = :page"),
+                {"base_url": base_url, "page": page},
+            )
 
 
 def _drop_removed_columns() -> None:

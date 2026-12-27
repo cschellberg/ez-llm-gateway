@@ -23,8 +23,8 @@ El repositorio tiene dos partes:
   tabla está vacía y después lo mantiene el administrador (añadir, editar, eliminar, filtrar por
   tipo). Cada modelo tiene un tipo (texto, imagen, audio, vídeo), un estado y costes de entrada y de
   salida en USD por 1M de tokens.
-- **Modelos de la pasarela**: el administrador elige qué modelos del catálogo ofrece la pasarela y
-  guarda la clave de API del proveedor para cada uno (la API nunca la devuelve).
+- **Modelos de la pasarela**: el administrador elige qué modelos del catálogo ofrece la pasarela. La
+  clave de API se guarda una vez por proveedor (la API nunca la devuelve).
 - **Chat**: un grafo de estados de LangGraph clasifica el tipo de la consulta, usa el modelo activo
   más barato de ese tipo que haya en la pasarela y mantiene la conversación por sesión. **Submit to
   another model** (enviar a otro modelo) repite la misma pregunta con un modelo que aún no la haya
@@ -104,7 +104,8 @@ npm run dev                        # http://localhost:3000
 **4. Inicie sesión como administrador.** La contraseña temporal está en
 `backend/ez_llm_gateway/email/<correo del administrador>.txt`. Inicie sesión con ella en
 <http://localhost:3000>; se le pedirá que elija una contraseña nueva y el archivo se eliminará.
-Después, añada modelos a la pasarela con las claves de API de sus proveedores y empiece a chatear.
+Después, guarde las claves de API de sus proveedores en **Providers**, añada modelos a la pasarela y empiece a
+chatear.
 
 ## Desarrollo
 

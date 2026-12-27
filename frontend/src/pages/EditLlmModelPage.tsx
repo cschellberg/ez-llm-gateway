@@ -3,13 +3,16 @@ import {
   addLlmModel,
   errorText,
   getLlmModel,
+  listLlmProviders,
   MODEL_TYPES,
   updateLlmModel,
   type LlmModelUpdate,
+  type LlmProvider,
   type ModelInfo,
   type ModelType,
 } from '../api.ts'
 import { Alert, Field } from '../components.tsx'
+import { Link } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import type { Session } from '../session.ts'
 import { AdminOnly } from './admin.tsx'
@@ -43,7 +46,15 @@ type CostField = 'input_cost' | 'output_cost' | 'text_reason_output_cost'
 type FormState = Omit<LlmModelUpdate, CostField> & Record<CostField, string>
 
 function toForm(model: ModelInfo): FormState {
-  const { id: _id, input_cost, output_cost, text_reason_output_cost, ...fields } = model
+  const {
+    id: _id,
+    provider_name: _providerName,
+    external_url: _externalUrl,
+    input_cost,
+    output_cost,
+    text_reason_output_cost,
+    ...fields
+  } = model
   return {
     ...fields,
     input_cost: input_cost === null ? '' : String(input_cost),
@@ -59,10 +70,13 @@ function parseCost(text: string): number | null | undefined {
   return Number.isFinite(cost) && cost >= 0 ? cost : undefined
 }
 
+// No provider has this id: nothing is selected yet.
+const NO_PROVIDER = 0
+
 const EMPTY_MODEL: FormState = {
   model_name: '',
   model_description: '',
-  model_url: '',
+  provider_id: NO_PROVIDER,
   input_cost: '0',
   output_cost: '0',
   text_reason_output_cost: '0',
@@ -82,6 +96,7 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
   const fieldId = useId()
   const title = id !== null ? 'Edit LLM model' : copyFrom === undefined ? 'Add LLM model' : 'Duplicate LLM model'
   const [form, setForm] = useState<FormState | null>(sourceId === null ? EMPTY_MODEL : null)
+  const [providers, setProviders] = useState<LlmProvider[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -96,6 +111,16 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
       current = false
     }
   }, [session.apiKey, sourceId])
+
+  useEffect(() => {
+    let current = true
+    listLlmProviders(session.apiKey)
+      .then((result) => current && setProviders(result))
+      .catch((err: unknown) => current && setLoadError(errorText(err, 'Loading the providers failed.')))
+    return () => {
+      current = false
+    }
+  }, [session.apiKey])
 
   const set = <K extends keyof FormState>(field: K, value: FormState[K]) => {
     setForm((current) => (current ? { ...current, [field]: value } : current))
@@ -114,6 +139,10 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
     setError(null)
     if (!form.model_name.trim()) {
       setError('Model name can’t be empty.')
+      return
+    }
+    if (form.provider_id === NO_PROVIDER) {
+      setError('Choose a provider.')
       return
     }
     if (form.model_types.length === 0) {
@@ -162,7 +191,7 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
     )
   }
 
-  if (!form) {
+  if (!form || !providers) {
     return (
       <section className="card wide">
         <h1>{title}</h1>
@@ -187,6 +216,24 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
           onChange={(e) => set('model_name', e.target.value)}
         />
         <div className="field">
+          <label htmlFor={`${fieldId}-provider`}>Provider</label>
+          <select
+            id={`${fieldId}-provider`}
+            value={form.provider_id}
+            onChange={(e) => set('provider_id', Number(e.target.value))}
+          >
+            {form.provider_id === NO_PROVIDER && <option value={NO_PROVIDER}>Choose a provider…</option>}
+            {providers.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.provider_name}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            Not in the list? Add it under <Link to="/admin/providers">Providers</Link> first.
+          </p>
+        </div>
+        <div className="field">
           <label htmlFor={`${fieldId}-description`}>Description</label>
           <textarea
             id={`${fieldId}-description`}
@@ -195,13 +242,6 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
             onChange={(e) => set('model_description', e.target.value)}
           />
         </div>
-        <Field
-          label="URL"
-          type="url"
-          maxLength={2048}
-          value={form.model_url}
-          onChange={(e) => set('model_url', e.target.value)}
-        />
         <div className="field-row">
           <Field
             label="Input cost (USD per 1M tokens)"

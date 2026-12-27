@@ -1,20 +1,19 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { addGatewayModel, errorText, listActiveLlmModels, listGatewayModels, type ModelInfo, type ModelType } from '../api.ts'
-import { Alert, Field } from '../components.tsx'
+import {
+  addGatewayModel,
+  errorText,
+  listActiveLlmModels,
+  listGatewayModels,
+  listLlmProviders,
+  type ModelInfo,
+  type ModelType,
+} from '../api.ts'
+import { Alert } from '../components.tsx'
+import { Link } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import { formatCosts, formatPrice, groupCheapestFirst, isFree } from '../pricing.ts'
 import type { Session } from '../session.ts'
 import { AdminOnly } from './admin.tsx'
-
-// model_url is written by an LLM: only link to http(s) addresses (never javascript: and the like).
-function safeHttpUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
-  } catch {
-    return null
-  }
-}
 
 const TYPE_LABELS: Record<ModelType, string> = { text: 'Text', image: 'Image', audio: 'Audio', video: 'Video' }
 
@@ -28,22 +27,30 @@ function AddGatewayModel({ session }: { session: Session }) {
   const [choices, setChoices] = useState<ModelInfo[] | null>(null)
   // Models already in the gateway, shown in the table above the form.
   const [inGateway, setInGateway] = useState<ModelInfo[] | null>(null)
+  // Providers with a stored API key, needed to add their models.
+  const [withKey, setWithKey] = useState<ReadonlySet<number>>(new Set())
   const [selectedName, setSelectedName] = useState('')
-  const [modelApiKey, setModelApiKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const selected = choices?.find((model) => model.model_name === selectedName) ?? null
 
+  const providerHasKey = selected !== null && withKey.has(selected.provider_id)
+
   useEffect(() => {
     let current = true
-    Promise.all([listActiveLlmModels(session.apiKey), listGatewayModels(session.apiKey)])
-      .then(([active, gatewayModels]) => {
+    Promise.all([
+      listActiveLlmModels(session.apiKey),
+      listGatewayModels(session.apiKey),
+      listLlmProviders(session.apiKey),
+    ])
+      .then(([active, gatewayModels, providers]) => {
         if (!current) return
         const taken = new Set(gatewayModels.map((model) => model.model_name))
         setChoices(active.filter((model) => !taken.has(model.model_name)))
         setInGateway(gatewayModels)
+        setWithKey(new Set(providers.filter((p) => p.has_api_key).map((p) => p.id)))
       })
       .catch((err: unknown) => current && setError(errorText(err, 'Loading the models failed.')))
     return () => {
@@ -62,20 +69,15 @@ function AddGatewayModel({ session }: { session: Session }) {
     if (!selected) return
     setError(null)
     setMessage(null)
-    if (!modelApiKey.trim()) {
-      setError('Enter the API key for this model.')
-      return
-    }
     setSaving(true)
     try {
-      const added = await addGatewayModel(session.apiKey, selected.model_name, modelApiKey.trim())
+      const added = await addGatewayModel(session.apiKey, selected.model_name)
       setMessage('Model successfully saved to gateway.')
       setInGateway((current) =>
         [...(current ?? []), added].sort((a, b) => a.model_name.localeCompare(b.model_name)),
       )
       setChoices((current) => current?.filter((model) => model.model_name !== selected.model_name) ?? null)
       setSelectedName('')
-      setModelApiKey('')
     } catch (err) {
       setError(errorText(err, 'Saving the model to the gateway failed.'))
     } finally {
@@ -171,30 +173,19 @@ function AddGatewayModel({ session }: { session: Session }) {
               <dd>{selected.model_types.join(', ')}</dd>
               <dt>Cost</dt>
               <dd>{formatCosts(selected)}</dd>
-              <dt>URL</dt>
-              <dd>
-                {safeHttpUrl(selected.model_url) ? (
-                  <a href={safeHttpUrl(selected.model_url) ?? undefined} target="_blank" rel="noopener noreferrer">
-                    {selected.model_url}
-                  </a>
-                ) : (
-                  selected.model_url || 'not available'
-                )}
-              </dd>
+              <dt>Provider</dt>
+              <dd>{selected.provider_name}</dd>
+              <dt>API URL</dt>
+              <dd>{selected.external_url || 'not set'}</dd>
             </dl>
           </div>
         )}
 
-        {selected && (
-          <Field
-            label="API key"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            hint={`The provider API key used to call ${selected.model_name}.`}
-            value={modelApiKey}
-            onChange={(e) => setModelApiKey(e.target.value)}
-          />
+        {selected && !providerHasKey && (
+          <Alert kind="info">
+            No API key is stored for {selected.provider_name}. Add it under{' '}
+            <Link to={`/admin/providers/${selected.provider_id}`}>Providers</Link> first.
+          </Alert>
         )}
 
         <div className="button-row">
@@ -202,7 +193,7 @@ function AddGatewayModel({ session }: { session: Session }) {
             Cancel
           </button>
           {selected && (
-            <button type="submit" disabled={saving}>
+            <button type="submit" disabled={saving || !providerHasKey}>
               {saving ? 'Saving…' : 'Save'}
             </button>
           )}

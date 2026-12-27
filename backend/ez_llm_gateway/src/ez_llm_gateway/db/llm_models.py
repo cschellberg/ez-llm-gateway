@@ -2,27 +2,31 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ez_llm_gateway.db.models import GatewayModel, LLMModel, ModelStatus
+from ez_llm_gateway.db.models import GatewayModel, LLMModel, LLMProvider, ModelStatus
 
 
 def llm_models_exist(session: Session) -> bool:
     return session.scalar(select(LLMModel.id).limit(1)) is not None
 
 
-def add_llm_models(session: Session, models: list[dict]) -> None:
-    """Add several models in one transaction."""
-    session.add_all([LLMModel(**{**fields, "status": ModelStatus(fields["status"])}) for fields in models])
-    session.commit()
-
-
 def import_llm_models(session: Session, models: list[dict]) -> tuple[int, int]:
     """Add the models whose name is new and update the others, in one transaction. Returns (added, updated).
 
-    Updating changes only the fields given. Models that aren't in the list are left alone.
+    Updating changes only the fields given. Models that aren't in the list are left alone. Each entry names
+    its provider (provider_name): one that doesn't exist yet is added with the entry's external_url, an
+    existing one isn't changed.
     """
+    providers = {provider.provider_name.lower(): provider for provider in session.scalars(select(LLMProvider))}
     existing = {model.model_name: model for model in session.scalars(select(LLMModel))}
     added = 0
-    for fields in models:
+    for entry in models:
+        fields = dict(entry)
+        name, url = fields.pop("provider_name"), fields.pop("external_url", "")
+        provider = providers.get(name.lower())
+        if provider is None:
+            provider = providers[name.lower()] = LLMProvider(provider_name=name, external_url=url)
+            session.add(provider)
+        fields["provider"] = provider
         current = existing.get(fields["model_name"])
         if current is None:
             session.add(LLMModel(**fields))

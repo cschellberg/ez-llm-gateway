@@ -12,6 +12,7 @@ ez_llm_gateway/
 ├── db/                      # Aquí está el archivo de la base de datos SQLite (opción predeterminada)
 ├── email/                   # archivo con la contraseña temporal del administrador (ignorado por git)
 ├── docs/openapi.json        # Descripción OpenAPI (Swagger) de la API
+├── docs/api_keys.es.md      # Cómo obtener la clave de API de cada proveedor
 ├── env/                     # .env con los secretos (ignorado por git)
 ├── init_files/llm_models.json  # Modelos que se importan si la tabla llm_models está vacía
 ├── model_exports/           # Exportaciones JSON de llm_models (la crea la primera exportación)
@@ -142,14 +143,15 @@ gestiona un grafo de estados de LangGraph:
    está definida). Se elige el modelo activo más barato de ese tipo que haya en la pasarela, con las mismas
    reglas de ordenación por precio que la pantalla del administrador.
 2. **Responder**: para una respuesta de texto, se da formato a la conversación con un `ChatPromptTemplate` y
-   se envía al modelo elegido con su `model_api_key`, a través del endpoint del proveedor compatible con
+   se envía al modelo elegido con la `api_key` de su proveedor, a través del endpoint del proveedor compatible con
    OpenAI.
 
 | Campo | Significado |
 |---|---|
 | `query` | La pregunta (omítala cuando `requery` sea true) |
 | `session_id` | Continúa una sesión; omítalo para iniciar una (la respuesta devuelve su id) |
-| `model_name` | Cambia la sesión a este modelo de la pasarela, para esta consulta y las siguientes |
+| `model_name` | Responde con este modelo de la pasarela. Omítalo para que elija la pasarela: conserva el modelo que eligió antes en la sesión, o clasifica la consulta si no hay ninguno o si la consulta anterior indicaba su modelo |
+| `files` | Archivos que se envían con la consulta (véase **Archivos adjuntos** más abajo) |
 | `requery` | `true`: vuelve a responder la última consulta de la sesión con otro modelo (`model_name` o, si no se indica, el más barato del mismo tipo que aún no haya recibido esa pregunta); la respuesta anterior se reemplaza cuando responde el modelo nuevo, que pasa a ser el modelo de la sesión |
 
 La respuesta contiene `session_id`, `model_name`, `model_type`, `response` y `queried_models` y, en las
@@ -161,11 +163,11 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
   `409`. Una consulta nueva vuelve a empezar la lista con el modelo que la responde.
 - **Memoria**: los mensajes y el modelo elegido de cada sesión se guardan como puntos de control en
   `db/checkpoints.sqlite` (siempre SQLite, sea cual sea `DATABASE_URL`), por lo que una sesión continúa después
-  de un reinicio. Las consultas posteriores de una sesión usan el mismo modelo. Las sesiones son propias de
+  de un reinicio. Las consultas posteriores de una sesión usan el mismo modelo, salvo que indiquen uno con `model_name`. Las sesiones son propias de
   cada usuario.
-- **Proveedores**: el endpoint se deduce del nombre del modelo: OpenAI (`gpt-`, `o1`…), Anthropic (`claude`),
-  Google (`gemini`), Mistral, DeepSeek, xAI (`grok`), Cohere (`command`), Perplexity (`sonar`) y Qwen. Todavía
-  no se puede llamar a modelos con otros nombres (por ejemplo, los modelos Llama alojados).
+- **Proveedores**: a cada modelo se lo llama en la `external_url` de su proveedor, con la `api_key` de este
+  (consulte [Proveedores de LLM](#proveedores-de-llm)). Sirve cualquier API que acepte las chat completions de
+  OpenAI.
 - **Imágenes, audio y vídeo**: el archivo generado se guarda en `media/user-<id>/` (ignorado por git) y
   `media_url` es su ruta: `GET /chat/media/<file>` con la clave de API del mismo usuario. Los archivos nunca se
   eliminan automáticamente. Los modelos de Google (por ejemplo, `gemini-3.1-flash-image`,
@@ -174,6 +176,15 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
   Google. Los modelos de voz leen el texto palabra por palabra, así que `LLM_MODEL` escribe primero lo que hay
   que decir (sin `LLM_API_KEY`, se lee en voz alta la propia consulta). Las llamadas de imagen y audio se
   detienen a los 3 minutos, y las de vídeo a los 5 aproximadamente.
+- **Archivos adjuntos**: `POST /chat/files?name=<nombre original>`, con el propio archivo como cuerpo de la
+  petición, guarda un archivo y devuelve su `file_name`, `name` y `mime_type`; ponga ese objeto en `files` de
+  `POST /chat`. Se admiten archivos de texto (hasta 1 MB), imágenes PNG, JPEG o WebP y audio MP3 o WAV (hasta
+  10 MB cada uno), con un máximo de 5 archivos y 14 MB por consulta. También se guardan en `media/user-<id>/`.
+  Para modificar una imagen, adjúntela y describa el cambio; los cambios posteriores de la sesión se aplican a
+  la imagen más reciente. Las imágenes se pueden modificar con modelos de Google y de OpenAI (`gpt-image`).
+  Una consulta con archivos siempre se clasifica, y la pasarela solo elige modelos que puedan leerlos, según
+  el nombre del modelo (`can_read` en `graph/providers.py`); un modelo indicado con `model_name` siempre se
+  prueba.
 - **Varios tipos**: una sesión conserva su modelo, pero, si ese modelo tiene varios tipos, cada consulta se
   clasifica para elegir con cuál de ellos responder.
 - **Errores**: si falla la llamada al modelo (o se desconoce su proveedor), `/chat` devuelve `502` con el
@@ -193,6 +204,17 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
 curl -X POST http://127.0.0.1:8080/chat \
   -H "Authorization: Bearer <api_key>" -H "Content-Type: application/json" \
   -d '{"query": "Explica la recursividad en un párrafo"}'
+```
+
+Para modificar una imagen, súbala y use el `file_name` devuelto:
+
+```bash
+curl -X POST "http://127.0.0.1:8080/chat/files?name=gato.png" \
+  -H "Authorization: Bearer <api_key>" -H "Content-Type: application/octet-stream" --data-binary @gato.png
+
+curl -X POST http://127.0.0.1:8080/chat \
+  -H "Authorization: Bearer <api_key>" -H "Content-Type: application/json" \
+  -d '{"query": "Pon el fondo azul", "files": [{"file_name": "<file_name>", "name": "gato.png"}]}'
 ```
 
 ## Documentación de la API (Swagger)
@@ -266,14 +288,17 @@ local). Cada fila tiene un `id` y además:
 |---|---|
 | `model_name` | Nombre del modelo tal como se usa en las llamadas a la API |
 | `model_description` | Descripción breve |
-| `model_url` | Página del proveedor sobre el modelo |
+| `provider_id` | El proveedor del modelo: una clave externa a `llm_providers` (consulte [Proveedores de LLM](#proveedores-de-llm)) |
 | `input_cost` | Precio en USD por 1 millón de tokens de entrada (double); vacío si se desconoce o no se cobra por token |
 | `output_cost` | Precio en USD por 1 millón de tokens de salida (double); vacío si se desconoce o no se cobra por token |
 | `text_reason_output_cost` | Precio en USD por 1 millón de tokens de salida de razonamiento de texto (double, 0 de forma predeterminada); `output_cost` no cubre estos tokens |
 | `model_types` | Lista de todos los tipos de salida que el modelo puede producir, al menos uno de `text`, `image`, `audio` y `video`, por ejemplo `["text", "image"]` |
 | `status` | `active` (activo) o `inactive` (inactivo: obsoleto o retirado) |
 
-Los modelos proceden de `init_files/llm_models.json`, una lista de modelos con los campos anteriores. La importa
+Los modelos proceden de `init_files/llm_models.json`, una lista de modelos con los campos anteriores, salvo que
+cada uno indica su proveedor con `provider_name` y `external_url` en lugar de `provider_id`. Los proveedores que
+aún no existen se añaden, sin clave de API (los archivos nunca contienen claves). Los archivos antiguos con
+`model_url` siguen funcionando: el proveedor se deduce del nombre del modelo. El archivo lo importa
 el instalador, y también el backend al arrancar, pero solo mientras la tabla `llm_models` esté vacía. A partir de
 ahí, el administrador mantiene los modelos (la pantalla LLM models y `PUT /llm-models/{id}`). El paquete
 instalado con pip tiene su propia copia del archivo, que se usa cuando la carpeta de la aplicación no tiene
@@ -291,28 +316,55 @@ Compruebe los costes en las páginas de precios de los proveedores antes de conf
 |---|---|---|---|
 | `GET /llm-models` | clave de API del administrador | ninguno | Todos los modelos, activos e inactivos, ordenados por `model_name` |
 | `GET /llm-models/active` | clave de API | ninguno | Los modelos activos (los que se pueden añadir a la pasarela), ordenados por `model_name` |
-| `POST /llm-models` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` (los costes son números ≥ 0, 0 de forma predeterminada; `input_cost` y `output_cost` pueden ser `null`) | `201` con el modelo nuevo; `409` si ya hay un modelo con ese nombre |
+| `POST /llm-models` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` (los costes son números ≥ 0, 0 de forma predeterminada; `input_cost` y `output_cost` pueden ser `null`) | `201` con el modelo nuevo; `409` si ya hay un modelo con ese nombre |
 | `POST /llm-models/export` | clave de API del administrador | ninguno | `201` con `file_name` y `exported` (número de modelos). Escribe todos los modelos, sin su `id`, en `model_exports/llm_models_<YYYYMMDD_HHMMSS_mmm>.json` (hora local) en la carpeta de la aplicación |
 | `POST /llm-models/import` | clave de API del administrador | una lista de modelos en el formato de exportación | `added` y `updated` (recuentos de añadidos y actualizados). Los modelos se identifican por `model_name`: los nuevos se añaden, los existentes se actualizan (si se omite un coste, conserva su valor) y los demás no se tocan. Todo o nada: `422` si una entrada no es válida, `400` si un nombre está repetido |
 | `GET /llm-models/{id}` | clave de API del administrador | ninguno | Un modelo, o `404` |
-| `PUT /llm-models/{id}` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` | El modelo actualizado; `404` si no existe, `409` si otro modelo tiene ese nombre |
+| `PUT /llm-models/{id}` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` | El modelo actualizado; `404` si no existe, `409` si otro modelo tiene ese nombre |
+| `POST /llm-models/{id}/test` | clave de API del administrador | ninguno | `successful` y, si ha fallado, un `error` breve. Envía al modelo una consulta fija muy sencilla con la `api_key` de su proveedor, que el proveedor cobra; los modelos de imagen, audio y vídeo generan un archivo pequeño, que se descarta. `404` si no existe |
 | `DELETE /llm-models/{id}` | clave de API del administrador | ninguno | `204`, se elimina la fila; `404` si no existe, `409` si el modelo está en la pasarela (quítelo primero de ella) |
 
-Cada modelo tiene `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`,
+Cada modelo tiene `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`,
 `text_reason_output_cost`, `model_types` y `status`. `PUT` sirve para corregir un modelo y para cambiar su
 estado. La importación al arrancar nunca sobrescribe esos cambios, porque solo rellena una tabla vacía;
 `POST /llm-models/import` sí los sobrescribe en los modelos de su lista.
 
-## Modelos de la pasarela
+## Proveedores de LLM
 
-El administrador elige qué modelos de `llm_models` (consulte [Datos de los LLM](#datos-de-los-llm)) ofrece la
-pasarela. Se guardan en la tabla `gateway_models`: una clave externa a `llm_models` más la clave de API del
-proveedor (`model_api_key`) que se usa para llamar a ese modelo. Un modelo solo se puede añadir una vez.
+La tabla `llm_providers` contiene las empresas cuyos modelos están en `llm_models`: `id`, `provider_name`
+(único), `external_url` (la URL base de la API del proveedor compatible con OpenAI, donde se llama a sus
+modelos, por ejemplo `https://api.openai.com/v1`) y `api_key`, la clave con la que se llama a todos los
+modelos del proveedor. Se guarda en la base de datos tal como se introduce, porque hay que enviarla al proveedor,
+y la API nunca la devuelve.
 
 | Endpoint | Autorización | Cuerpo | Resultado |
 |---|---|---|---|
-| `GET /gateway-models` | clave de API | ninguno | Lista de `id`, `model_name`, `model_description`, `model_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` |
-| `POST /gateway-models` | clave de API del administrador | `model_name`, `model_api_key` | `201` con la nueva entrada de la lista |
+| `GET /llm-providers` | clave de API del administrador | ninguno | Todos los proveedores, ordenados por nombre: `id`, `provider_name`, `external_url`, `has_api_key` |
+| `POST /llm-providers` | clave de API del administrador | `provider_name`, `external_url`, `api_key` opcional | `201` con el proveedor nuevo; `409` si el nombre ya está en uso |
+| `GET /llm-providers/{id}` | clave de API del administrador | ninguno | Un proveedor, o `404` |
+| `PUT /llm-providers/{id}` | clave de API del administrador | `provider_name`, `external_url`, `api_key` opcional (si se omite, se conserva la guardada; vacía, se elimina) | El proveedor actualizado; `404` si no existe, `409` si el nombre ya está en uso |
+| `DELETE /llm-providers/{id}` | clave de API del administrador | ninguno | `204`; `404` si no existe, `409` mientras tenga modelos |
+
+Las bases de datos anteriores a esta tabla se convierten al arrancar el backend: cada modelo se vincula a un
+proveedor deducido de su nombre (o, si es desconocido, del dominio de su antigua `model_url`, y entonces hay que introducir su `external_url`), y se elimina la
+columna `model_url`. Las claves de API que antes se guardaban por modelo de la pasarela pasan a su proveedor; si
+los modelos de un proveedor tenían claves distintas, se conserva la del último modelo añadido y el registro indica
+los demás.
+
+## Modelos de la pasarela
+
+El administrador elige qué modelos de `llm_models` (consulte [Datos de los LLM](#datos-de-los-llm)) ofrece la
+pasarela. Se guardan en la tabla `gateway_models`: una clave externa a `llm_models`. Se los
+llama con la `api_key` de su [proveedor](#proveedores-de-llm), que debe guardarse antes (`400` en caso contrario).
+Un modelo solo se puede añadir una vez.
+
+Para obtener la clave de cada proveedor, consulte
+[Cómo obtener las claves de API de los proveedores](docs/api_keys.es.md).
+
+| Endpoint | Autorización | Cuerpo | Resultado |
+|---|---|---|---|
+| `GET /gateway-models` | clave de API | ninguno | Lista de `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` |
+| `POST /gateway-models` | clave de API del administrador | `model_name` | `201` con la nueva entrada de la lista |
 | `DELETE /gateway-models/{model_name}` | clave de API del administrador | ninguno | `204` |
 | `GET /gateway-models/metrics?since=<ISO 8601>` | clave de API del administrador | `since` opcional (de forma predeterminada, la medianoche en la zona horaria del servidor) | Por cada modelo de la pasarela: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (ceros si nunca se ha llamado), `daily_cost` (USD de los tokens de `gateway_token_consumption` a partir de `since`: tokens de entrada × `input_cost` + tokens de salida × `output_cost` + tokens de salida de razonamiento de texto × `text_reason_output_cost`, con los costes por 1M de tokens; `null` si se usaron tokens con un coste desconocido) |
 | `GET /gateway-models/errors?model_name=<name>` | clave de API del administrador | ninguno | Todos los errores de ese modelo de la pasarela en `gateway_errors`, primero los más recientes: `id`, `error_message`, `created_at` (`404` si no está en la pasarela) |
@@ -321,10 +373,8 @@ proveedor (`model_api_key`) que se usa para llamar a ese modelo. Un modelo solo 
   nombre no está en `llm_models`; `409` si ya se ha añadido).
 - La lista combina `gateway_models` con `llm_models`. Si un modelo añadido se desactiva más tarde, permanece en
   la lista con `status: inactive`.
-- La API nunca devuelve `model_api_key`. Se guarda en la base de datos tal como se introduce, porque hay que
-  enviarla al proveedor.
 - La lista se guarda en una caché en memoria. La caché se vacía cada vez que se confirma un cambio en
-  `gateway_models` o `llm_models`. Con varios procesos de uvicorn, cada uno tiene su propia caché.
+  `gateway_models`, `llm_models` o `llm_providers`. Con varios procesos de uvicorn, cada uno tiene su propia caché.
 
 Ejemplo:
 
@@ -332,7 +382,7 @@ Ejemplo:
 curl -X POST http://127.0.0.1:8080/gateway-models \
   -H "Authorization: Bearer <admin api_key>" \
   -H "Content-Type: application/json" \
-  -d '{"model_name": "gpt-4o-mini", "model_api_key": "<provider key>"}'
+  -d '{"model_name": "gpt-4o-mini"}'
 ```
 
 ## Ejecución de la prueba

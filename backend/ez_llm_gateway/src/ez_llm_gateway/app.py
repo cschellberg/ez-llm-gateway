@@ -17,6 +17,7 @@ from ez_llm_gateway.controllers.chat import router as chat_router
 from ez_llm_gateway.controllers.gateway_models import router as gateway_models_router
 from ez_llm_gateway.controllers.health_controller import router as health_router
 from ez_llm_gateway.controllers.llm_models import router as llm_models_router
+from ez_llm_gateway.controllers.llm_providers import router as llm_providers_router
 from ez_llm_gateway.db import init_db
 from ez_llm_gateway.graph.state_graph import build_chat_graph
 from ez_llm_gateway.initial_models import import_initial_models
@@ -46,4 +47,5 @@ app.include_router(health_router)
 app.include_router(authorization_router)
 app.include_router(gateway_models_router)
 app.include_router(llm_models_router)
+app.include_router(llm_providers_router)
 app.include_router(chat_router)

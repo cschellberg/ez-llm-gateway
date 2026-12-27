@@ -26,7 +26,6 @@ class AddGatewayModelRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     model_name: str = Field(min_length=1, description="model_name of an active model in llm_models")
-    model_api_key: str = Field(min_length=1, description="Provider API key used to call this model")
 
 
 class GatewayModelResponse(BaseModel):
@@ -35,7 +34,9 @@ class GatewayModelResponse(BaseModel):
     id: int
     model_name: str
     model_description: str
-    model_url: str
+    provider_id: int
+    provider_name: str
+    external_url: str = Field(description="Base URL of the provider's API")
     input_cost: float | None
     output_cost: float | None
     text_reason_output_cost: float
@@ -116,7 +117,12 @@ def add_model(body: AddGatewayModelRequest, session: Session = Depends(get_sessi
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only active models can be added")
     if get_gateway_model_by_name(session, body.model_name) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Model is already in the gateway")
-    return to_listing(add_gateway_model(session, llm_model, body.model_api_key))
+    if not llm_model.provider.api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No API key is stored for the provider {llm_model.provider_name}; add it to the provider first",
+        )
+    return to_listing(add_gateway_model(session, llm_model))
 
 
 @router.delete(

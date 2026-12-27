@@ -139,6 +139,69 @@ form {
   margin-bottom: 16px;
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.filters .field.filter {
+  margin-bottom: 0;
+}
+
+.dialog {
+  margin: auto;
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.dialog h2 {
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.test-successful,
+.test-unsuccessful {
+  margin: 0;
+  font-weight: 600;
+  color: var(--success-text);
+}
+
+.test-unsuccessful {
+  color: var(--error-text);
+}
+
+.test-error {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  color: var(--error-text);
+  overflow-wrap: anywhere;
+}
+
+.toggle {
+  display: inline-flex;
+}
+
+.toggle button.toggle-option {
+  padding: 9px 14px;
+  font-weight: 500;
+}
+
+.toggle button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.toggle button:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
 label {
   font-weight: 500;
 }
@@ -295,6 +358,7 @@ code {
 .table th {
   font-weight: 600;
   color: var(--muted);
+  overflow-wrap: normal;
 }
 
 .table td.actions {
@@ -530,6 +594,57 @@ input:disabled {
 
 .chat-form {
   gap: 8px;
+}
+
+.chat-model-choice select {
+  max-width: 420px;
+}
+
+.chat-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 4px 2px 10px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  background: var(--code-bg);
+  border-radius: 6px;
+}
+
+.chat-file button.secondary {
+  padding: 0 8px;
+  border-color: transparent;
+}
+
+.chat-file-name {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+}
+
+.chat-attachment {
+  margin-top: 8px;
+}
+
+.chat-attachment .chat-media {
+  margin-bottom: 0;
+}
+
+.chat-attachment img {
+  max-height: 200px;
+}
+
+.chat-attachment a,
+.chat-attachment .hint {
+  font-size: 0.875rem;
+  color: inherit;
 }
 
 /* --- Dashboard ----------------------------------------------------------------- */
