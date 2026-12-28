@@ -1,6 +1,10 @@
 **English** | [Español](README.es.md)
 
-# EZ LLM Gateway
+# EZ LLM Gateway by Succinct Solutions  
+Email: dschellberg@succinctsolutions.net  
+Tel: 484-688-3233  
+Website: [Succinct Solutions](https://succinctsolutions.net)  
+Address: 945 McKinney St #18843, Houston, TX 77002
 
 A small, self-hosted gateway in front of hosted LLM providers. Users chat through one API (or the
 web UI); the gateway classifies each query, picks the cheapest suitable model the admin has made
