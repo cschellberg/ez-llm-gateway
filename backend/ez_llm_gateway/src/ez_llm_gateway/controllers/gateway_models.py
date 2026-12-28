@@ -1,5 +1,5 @@
 """Gateway models: the models (from llm_models) that the admin makes available through the gateway."""
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -56,17 +56,35 @@ class GatewayModelMetricsResponse(BaseModel):
     model_name: str
     successful_invocations: int
     failed_invocations: int
-    error_count: int = Field(description="Number of rows in gateway_errors for this model")
-    daily_cost: float | None = Field(
-        description="USD since `since`: input tokens x input_cost + output tokens x output_cost "
-        "+ text reasoning output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
+    cost: float | None = Field(
+        description="USD for the period: input tokens x input_cost + output tokens x output_cost + text reasoning "
+        "output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
     )
 
 
 class GatewayErrorResponse(BaseModel):
-    id: int
-    error_message: str
-    created_at: datetime
+    error: str | None = Field(description="The message; null for failures without one")
+    count: int = Field(description="How many invocations failed with it in the period")
+    last_at: datetime
+
+
+def _period(
+    start: datetime | None = Query(
+        default=None,
+        description="Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. "
+        "Default: today's midnight in the server's time zone.",
+    ),
+    end: datetime | None = Query(default=None, description="End of the period (exclusive). Default: now."),
+) -> tuple[datetime, datetime]:
+    if start is None:
+        start = datetime.combine(datetime.now().date(), time()).astimezone()
+    if end is None:
+        end = datetime.now(timezone.utc) + timedelta(seconds=1)  # times are stored in whole seconds
+    # A time without an offset is taken as UTC.
+    start, end = (t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in (start, end))
+    if start >= end:
+        raise HTTPException(status_code=422, detail="The start must be before the end")
+    return start, end
 
 
 @router.get(
@@ -75,17 +93,10 @@ class GatewayErrorResponse(BaseModel):
     dependencies=[Depends(require_admin)],
 )
 def list_metrics(
-    since: datetime | None = Query(
-        default=None,
-        description="Start of the daily cost period, e.g. the caller's local midnight as ISO 8601 "
-        "with its offset. Default: midnight in the server's local time zone.",
-    ),
-    session: Session = Depends(get_session),
+    period: tuple[datetime, datetime] = Depends(_period), session: Session = Depends(get_session)
 ) -> list[dict]:
-    """Invocation and error counts and the daily cost of every gateway model (for the admin dashboard)."""
-    if since is None:
-        since = datetime.combine(datetime.now().date(), time()).astimezone()
-    return list_gateway_metrics(session, since)
+    """Successful and failed invocations and the cost of every gateway model in a period (for the dashboard)."""
+    return list_gateway_metrics(session, *period)
 
 
 @router.get(
@@ -95,13 +106,14 @@ def list_metrics(
 )
 def list_errors(
     model_name: str = Query(min_length=1, description="model_name of a gateway model"),
+    period: tuple[datetime, datetime] = Depends(_period),
     session: Session = Depends(get_session),
 ) -> list[dict]:
-    """All recorded errors of one gateway model, newest first."""
+    """One gateway model's errors in a period: each different message once with its count, newest first."""
     gateway_model = get_gateway_model_by_name(session, model_name)
     if gateway_model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model is not in the gateway")
-    return list_gateway_errors(session, gateway_model.id)
+    return list_gateway_errors(session, gateway_model.llm_model_id, *period)
 
 
 @router.post(

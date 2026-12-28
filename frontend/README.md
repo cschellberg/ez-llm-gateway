@@ -112,12 +112,14 @@ Shown in the header as **Providers** when the admin is signed in.
 ### Dashboard (admin only)
 
 **Dashboard** (`/admin/dashboard`, in the header when the admin is signed in): a table of every
-gateway model with its successful invocations, failed invocations (in red when above zero), and
-daily cost: the cost of the tokens it used since 12 AM in your local time (input tokens × input cost
-plus output tokens × output cost plus reasoning tokens × reasoning cost, per 1M tokens; “—” if the model's price is unknown). A model with recorded errors has a **View errors**
-button in the Errors column; it shows all of that model's errors (newest first, with the time) in a
-table at the bottom of the dashboard, closed with **Close**. Counts come from chat queries
-(`POST /chat`). **Refresh** reloads the numbers.
+gateway model with its successful invocations, failed invocations (in red when above zero) and cost
+in the chosen period. **Start date** and **End date** are a date and time in your
+local time: by default today at 12 AM and the current time. Changing one reloads the table; until you change
+the end, **Refresh** moves it to the current time. The cost is input tokens × input
+cost plus output tokens × output cost plus reasoning tokens × reasoning cost, per 1M tokens (“—” if the
+model's price is unknown). A model with failed invocations has a **View errors** button; it shows the
+model's errors in the period in a table at the bottom, each different message once with its count and when it last
+occurred, closed with **Close**. Everything comes from chat queries (`POST /chat`). **Refresh** reloads the numbers.
 
 ## Requirements
 

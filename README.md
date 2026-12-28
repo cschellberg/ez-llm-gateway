@@ -26,8 +26,9 @@ The repository has two parts:
 - **Chat**: a LangGraph state graph classifies the query's type, uses the cheapest active gateway
   model of that type, and keeps the conversation per session. **Submit to another model** asks the
   same question again with a model that hasn't answered it yet.
-- **Dashboard**: per gateway model, successful and failed invocations, the recorded errors, and the
-  daily cost since 12 AM local time (tokens × cost per 1M tokens).
+- **Dashboard**: per gateway model, successful and failed invocations, the errors, and the cost
+  (tokens × cost per 1M tokens) between a start and an end date and time, by default
+  from 12 AM today until now.
 - **API docs**: Swagger UI at `/docs`, with a committed copy in
   [`backend/ez_llm_gateway/docs/openapi.json`](backend/ez_llm_gateway/docs/openapi.json).
 

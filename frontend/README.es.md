@@ -137,13 +137,14 @@ Aparece en la cabecera como **Providers** cuando el administrador ha iniciado se
 
 **Dashboard** (`/admin/dashboard`, en la cabecera cuando el administrador ha iniciado sesión): una tabla con
 todos los modelos de la pasarela, sus invocaciones correctas, sus invocaciones fallidas (en rojo si hay
-alguna) y su coste diario: el coste de los tokens usados desde las 12 de la noche en su hora local (tokens
-de entrada × coste de entrada, más tokens de salida × coste de salida, más tokens de razonamiento × coste de
-razonamiento, por 1M de tokens; “—” si se desconoce el precio del modelo). Los modelos con errores
-registrados tienen un botón **View errors** (ver errores) en la columna Errors; muestra todos los errores de
-ese modelo (primero los más recientes, con la hora) en una tabla al final del panel, que se cierra con
-**Close** (cerrar). Los recuentos proceden de las consultas del chat (`POST /chat`). **Refresh** (actualizar)
-vuelve a cargar los números.
+alguna) y su coste en el período elegido. **Start date** (inicio) y **End date** (fin) son una fecha y
+hora en su hora local: de forma predeterminada, hoy a las 12 de la noche y el momento actual. Al cambiar una se
+vuelve a cargar la tabla; mientras no cambie el fin, **Refresh** lo adelanta al momento actual. El coste es tokens de entrada × coste de entrada, más
+tokens de salida × coste de salida, más tokens de razonamiento × coste de razonamiento, por 1M de tokens (“—” si se
+desconoce el precio del modelo). Los modelos con invocaciones fallidas tienen un botón **View errors** (ver errores);
+muestra los errores del modelo en el período en una tabla al final del panel, cada mensaje distinto una sola vez, con
+su recuento y la última vez que se produjo, y se cierra con **Close** (cerrar). Todo procede de las consultas del chat
+(`POST /chat`). **Refresh** (actualizar) vuelve a cargar los números.
 
 ## Requisitos
 

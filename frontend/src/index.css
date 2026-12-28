@@ -665,6 +665,10 @@ input:disabled {
   white-space: nowrap;
 }
 
+.period {
+  max-width: 520px;
+}
+
 .errors-section {
   margin-top: 32px;
   scroll-margin-top: 16px;

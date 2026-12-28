@@ -1,11 +1,11 @@
-"""Database access for gateway_model_metrics, gateway_errors and gateway_token_consumption."""
+"""Database access for gateway_response: records each model invocation and sums them up for the dashboard."""
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from ez_llm_gateway.db.models import GatewayError, GatewayModelMetrics, GatewayTokenConsumption
+from ez_llm_gateway.db.models import GatewayModel, GatewayResponse, LLMModel
 
 MAX_ERROR_LENGTH = 500
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -25,34 +25,23 @@ def shorten_error(message: str, secret: str | None = None) -> str:
     return text
 
 
-def _metrics_for(session: Session, gateway_model_id: int) -> GatewayModelMetrics:
-    metrics = session.scalar(
-        select(GatewayModelMetrics).where(GatewayModelMetrics.gateway_model_id == gateway_model_id)
-    )
-    if metrics is None:
-        metrics = GatewayModelMetrics(
-            gateway_model_id=gateway_model_id, successful_invocations=0, failed_invocations=0
-        )
-        session.add(metrics)
-    return metrics
-
-
-def record_success(
+def record_response(
     session: Session,
-    gateway_model_id: int,
     llm_model_id: int,
+    successful: bool,
+    error: str | None = None,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
     text_reasoning_output_tokens: int | None = None,
 ) -> None:
-    """Count a successful invocation and add its gateway_token_consumption row."""
-    metrics = _metrics_for(session, gateway_model_id)
-    metrics.successful_invocations += 1
-    # Added by id, not through LLMModel.token_consumption, so the llm_models row isn't marked
-    # changed (that would clear the gateway list cache on every answer).
+    """Add the gateway_response row of one invocation."""
+    # Added by id, not through LLMModel.responses, so the llm_models row isn't marked changed (that
+    # would clear the gateway list cache on every answer).
     session.add(
-        GatewayTokenConsumption(
+        GatewayResponse(
             llm_model_id=llm_model_id,
+            successful=successful,
+            error=error or None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             text_reasoning_output_tokens=text_reasoning_output_tokens,
@@ -61,17 +50,7 @@ def record_success(
     session.commit()
 
 
-def record_failure(session: Session, gateway_model_id: int, error_message: str | None = None) -> None:
-    """Count a failed invocation. A gateway_errors row is added only if there is an error message
-    (not None, empty or whitespace-only)."""
-    metrics = _metrics_for(session, gateway_model_id)
-    metrics.failed_invocations += 1
-    if error_message and error_message.strip():
-        metrics.errors.append(GatewayError(error_message=error_message))
-    session.commit()
-
-
-def _daily_cost(*usage: tuple[int | None, float | None]) -> float | None:
+def _cost(*usage: tuple[int | None, float | None]) -> float | None:
     """The sum over (tokens, price per 1M tokens) pairs; None if tokens were used at a price that isn't known."""
     total = 0.0
     for tokens, cost in usage:
@@ -82,83 +61,74 @@ def _daily_cost(*usage: tuple[int | None, float | None]) -> float | None:
     return total
 
 
-def list_gateway_metrics(session: Session, since: datetime) -> list[dict]:
-    """One entry per gateway model (zeros if it has never been called), sorted by model name.
-
-    daily_cost is the cost of the tokens recorded in gateway_token_consumption from `since` on.
-    """
-    from ez_llm_gateway.db.models import GatewayModel, LLMModel
-
-    since = since.astimezone(timezone.utc) if since.tzinfo else since.replace(tzinfo=timezone.utc)
+def _in_period(session: Session, start: datetime, end: datetime) -> list:
+    """Conditions for the responses from start (inclusive) to end (exclusive)."""
+    start, end = (
+        t.astimezone(timezone.utc) if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in (start, end)
+    )
     if session.get_bind().dialect.name == "sqlite":
-        since = since.replace(tzinfo=None)  # SQLite stores CURRENT_TIMESTAMP as naive UTC text
-    tokens = (
+        # SQLite stores CURRENT_TIMESTAMP as naive UTC text without fractions, which sorts just before the
+        # same time as a parameter ("12:00:00" < "12:00:00.000000"), hence the microsecond.
+        start, end = (t.replace(tzinfo=None) - timedelta(microseconds=1) for t in (start, end))
+    return [GatewayResponse.created_at >= start, GatewayResponse.created_at < end]
+
+
+def list_gateway_metrics(session: Session, start: datetime, end: datetime) -> list[dict]:
+    """One entry per gateway model for the period (zeros if it wasn't called), sorted by model name."""
+    totals = (
         select(
-            GatewayTokenConsumption.llm_model_id,
-            func.coalesce(func.sum(GatewayTokenConsumption.input_tokens), 0).label("input_tokens"),
-            func.coalesce(func.sum(GatewayTokenConsumption.output_tokens), 0).label("output_tokens"),
-            func.coalesce(func.sum(GatewayTokenConsumption.text_reasoning_output_tokens), 0).label(
-                "text_reasoning_output_tokens"
-            ),
+            GatewayResponse.llm_model_id,
+            func.sum(case((GatewayResponse.successful, 1), else_=0)).label("successful"),
+            func.sum(case((GatewayResponse.successful, 0), else_=1)).label("failed"),
+            func.sum(GatewayResponse.input_tokens).label("input_tokens"),
+            func.sum(GatewayResponse.output_tokens).label("output_tokens"),
+            func.sum(GatewayResponse.text_reasoning_output_tokens).label("reasoning_tokens"),
         )
-        .where(GatewayTokenConsumption.created_at >= since)
-        .group_by(GatewayTokenConsumption.llm_model_id)
+        .where(*_in_period(session, start, end))
+        .group_by(GatewayResponse.llm_model_id)
         .subquery()
     )
-
-    error_count = (
-        select(func.count(GatewayError.id))
-        .where(GatewayError.gateway_model_metrics_id == GatewayModelMetrics.id)
-        .correlate(GatewayModelMetrics)
-        .scalar_subquery()
-    )
     rows = session.execute(
-        select(
-            GatewayModelMetrics,
-            error_count,
-            LLMModel,
-            tokens.c.input_tokens,
-            tokens.c.output_tokens,
-            tokens.c.text_reasoning_output_tokens,
-        )
+        select(LLMModel, totals)
         .select_from(GatewayModel)
         .join(GatewayModel.llm_model)
-        .outerjoin(GatewayModelMetrics, GatewayModelMetrics.gateway_model_id == GatewayModel.id)
-        .outerjoin(tokens, tokens.c.llm_model_id == LLMModel.id)
+        .outerjoin(totals, totals.c.llm_model_id == LLMModel.id)
         .order_by(LLMModel.model_name)
     ).all()
     return [
         {
-            "model_name": llm.model_name,
-            "successful_invocations": metrics.successful_invocations if metrics else 0,
-            "failed_invocations": metrics.failed_invocations if metrics else 0,
-            "error_count": errors or 0,
-            "daily_cost": _daily_cost(
-                (input_tokens, llm.input_cost),
-                (output_tokens, llm.output_cost),
-                (reasoning_tokens, llm.text_reason_output_cost),
+            "model_name": row.LLMModel.model_name,
+            "successful_invocations": row.successful or 0,
+            "failed_invocations": row.failed or 0,
+            "cost": _cost(
+                (row.input_tokens, row.LLMModel.input_cost),
+                (row.output_tokens, row.LLMModel.output_cost),
+                (row.reasoning_tokens, row.LLMModel.text_reason_output_cost),
             ),
         }
-        for metrics, errors, llm, input_tokens, output_tokens, reasoning_tokens in rows
+        for row in rows
     ]
 
 
-def list_gateway_errors(session: Session, gateway_model_id: int) -> list[dict]:
-    """All recorded errors of one gateway model, newest first."""
-    errors = session.scalars(
-        select(GatewayError)
-        .join(GatewayModelMetrics)
-        .where(GatewayModelMetrics.gateway_model_id == gateway_model_id)
-        .order_by(GatewayError.id.desc())
+def list_gateway_errors(session: Session, llm_model_id: int, start: datetime, end: datetime) -> list[dict]:
+    """The model's errors in the period: each different message once, with how often and when last, newest first."""
+    last_at = func.max(GatewayResponse.created_at).label("last_at")
+    rows = session.execute(
+        select(GatewayResponse.error, func.count().label("count"), last_at)
+        .where(
+            GatewayResponse.llm_model_id == llm_model_id,
+            GatewayResponse.successful.is_(False),
+            *_in_period(session, start, end),
+        )
+        .group_by(GatewayResponse.error)
+        .order_by(last_at.desc(), func.max(GatewayResponse.id).desc())
     ).all()
     return [
         {
-            "id": error.id,
-            "error_message": error.error_message,
+            "error": row.error,
+            "count": row.count,
             # SQLite returns CURRENT_TIMESTAMP (UTC) without a time zone.
-            "created_at": error.created_at
-            if error.created_at.tzinfo
-            else error.created_at.replace(tzinfo=timezone.utc),
+            "last_at": row.last_at if row.last_at.tzinfo else row.last_at.replace(tzinfo=timezone.utc),
         }
-        for error in errors
+        for row in rows
     ]

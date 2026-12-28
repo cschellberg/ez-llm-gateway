@@ -356,25 +356,34 @@ export interface GatewayModelMetrics {
   model_name: string
   successful_invocations: number
   failed_invocations: number
-  error_count: number
-  /** USD spent since `since` (tokens x cost per 1M tokens); null if a price is unknown. */
-  daily_cost: number | null
+  /** USD spent in the period (tokens x cost per 1M tokens); null if a price is unknown. */
+  cost: number | null
 }
 
-/** Metrics of every gateway model; daily_cost covers the time from `since` (e.g. local midnight) on. */
-export function listGatewayMetrics(apiKey: string, since: Date) {
-  const query = new URLSearchParams({ since: since.toISOString() })
+/** From start (inclusive) to end (exclusive). */
+export interface Period {
+  start: Date
+  end: Date
+}
+
+const periodQuery = ({ start, end }: Period) => ({ start: start.toISOString(), end: end.toISOString() })
+
+/** Invocations and cost of every gateway model in the period. */
+export function listGatewayMetrics(apiKey: string, period: Period) {
+  const query = new URLSearchParams(periodQuery(period))
   return send<GatewayModelMetrics[]>('GET', `/gateway-models/metrics?${query}`, undefined, apiKey)
 }
 
+/** One error message of a model, with how often it occurred in the period. */
 export interface GatewayError {
-  id: number
-  error_message: string
-  created_at: string
+  /** null for failures without a message. */
+  error: string | null
+  count: number
+  last_at: string
 }
 
-/** All recorded errors of one gateway model, newest first. */
-export function listGatewayErrors(apiKey: string, modelName: string) {
-  const query = new URLSearchParams({ model_name: modelName })
+/** One gateway model's errors in the period, each different message once, newest first. */
+export function listGatewayErrors(apiKey: string, modelName: string, period: Period) {
+  const query = new URLSearchParams({ model_name: modelName, ...periodQuery(period) })
   return send<GatewayError[]>('GET', `/gateway-models/errors?${query}`, undefined, apiKey)
 }

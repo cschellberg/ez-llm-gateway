@@ -185,14 +185,11 @@ and for image, audio and video answers `media_url` and `media_mime_type`.
   reason; the query stays in the session so it can be requeried with another model, and the session
   keeps the model that last answered. A failed requery keeps the previous answer. Any other error (unknown model, no model
   of the needed type, ...) leaves the session unchanged.
-- **Metrics**: `gateway_model_metrics` (one row per gateway model, removed with it) counts
-  `successful_invocations` and `failed_invocations`. Each failure's error, shortened to at most 2
-  sentences with the model's API key masked, is added to `gateway_errors` (FK
-  `gateway_model_metrics_id`, `error_message`, `created_at`; removed with the metrics row).
-- **Token consumption**: every answered query adds a row to `gateway_token_consumption` (FK
-  `llm_model_id` to `llm_models`, `created_at`, `input_tokens`, `output_tokens` (without reasoning tokens) and `text_reasoning_output_tokens` as reported by the
-  provider, empty if it reports none). Failed calls add no row. Deleting the LLM model deletes its
-  rows.
+- **Responses**: every call to a model adds a row to `gateway_response` (FK `llm_model_id` to `llm_models`):
+  `created_at`, `successful` (true or false), `error` (why it failed, shortened to at most 2 sentences with the
+  API key masked; empty if it succeeded), and `input_tokens`, `output_tokens` (without reasoning tokens) and
+  `text_reasoning_output_tokens` as reported by the provider (empty if it reports none or the call failed).
+  Removing a model from the gateway keeps its rows; deleting the LLM model deletes them.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/chat \
@@ -355,8 +352,8 @@ To get a key from each provider, see [Getting provider API keys](docs/api_keys.m
 | `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` |
 | `POST /gateway-models` | admin API key | `model_name` | `201` with the new list entry |
 | `DELETE /gateway-models/{model_name}` | admin API key | none | `204` |
-| `GET /gateway-models/metrics?since=<ISO 8601>` | admin API key | optional `since` (default: midnight in the server's time zone) | Per gateway model: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (zeros if never called), `daily_cost` (USD for the `gateway_token_consumption` tokens from `since` on: input tokens × `input_cost` + output tokens × `output_cost` + text reasoning output tokens × `text_reason_output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost) |
-| `GET /gateway-models/errors?model_name=<name>` | admin API key | none | All errors of that gateway model from `gateway_errors`, newest first: `id`, `error_message`, `created_at` (`404` if not in the gateway) |
+| `GET /gateway-models/metrics?start=<ISO 8601>&end=<ISO 8601>` | admin API key | optional `start` (inclusive; default: today's midnight in the server's time zone) and `end` (exclusive; default: now) | Per gateway model, for that period: `model_name`, `successful_invocations`, `failed_invocations` (zeros if it wasn't called), `cost` (USD: input tokens × `input_cost` + output tokens × `output_cost` + text reasoning output tokens × `text_reason_output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost). `422` if the start isn't before the end |
+| `GET /gateway-models/errors?model_name=<name>` | admin API key | optional `start` and `end`, as above | That gateway model's errors in the period, each different message once, newest first: `error`, `count`, `last_at` (`404` if not in the gateway) |
 
 - Only models whose status in `llm_models` is `active` can be added (`400` otherwise; `404` if the
   name isn't in `llm_models`; `409` if it's already added).

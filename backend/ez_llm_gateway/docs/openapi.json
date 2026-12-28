@@ -322,7 +322,7 @@
           "gateway models"
         ],
         "summary": "List Metrics",
-        "description": "Invocation and error counts and the daily cost of every gateway model (for the admin dashboard).",
+        "description": "Successful and failed invocations and the cost of every gateway model in a period (for the dashboard).",
         "operationId": "list_metrics_gateway_models_metrics_get",
         "security": [
           {
@@ -331,7 +331,7 @@
         ],
         "parameters": [
           {
-            "name": "since",
+            "name": "start",
             "in": "query",
             "required": false,
             "schema": {
@@ -344,10 +344,29 @@
                   "type": "null"
                 }
               ],
-              "description": "Start of the daily cost period, e.g. the caller's local midnight as ISO 8601 with its offset. Default: midnight in the server's local time zone.",
-              "title": "Since"
+              "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone.",
+              "title": "Start"
             },
-            "description": "Start of the daily cost period, e.g. the caller's local midnight as ISO 8601 with its offset. Default: midnight in the server's local time zone."
+            "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone."
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the period (exclusive). Default: now.",
+              "title": "End"
+            },
+            "description": "End of the period (exclusive). Default: now."
           }
         ],
         "responses": {
@@ -384,7 +403,7 @@
           "gateway models"
         ],
         "summary": "List Errors",
-        "description": "All recorded errors of one gateway model, newest first.",
+        "description": "One gateway model's errors in a period: each different message once with its count, newest first.",
         "operationId": "list_errors_gateway_models_errors_get",
         "security": [
           {
@@ -403,6 +422,44 @@
               "title": "Model Name"
             },
             "description": "model_name of a gateway model"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone.",
+              "title": "Start"
+            },
+            "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone."
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the period (exclusive). Default: now.",
+              "title": "End"
+            },
+            "description": "End of the period (exclusive). Default: now."
           }
         ],
         "responses": {
@@ -1407,25 +1464,34 @@
       },
       "GatewayErrorResponse": {
         "properties": {
-          "id": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "The message; null for failures without one"
+          },
+          "count": {
             "type": "integer",
-            "title": "Id"
+            "title": "Count",
+            "description": "How many invocations failed with it in the period"
           },
-          "error_message": {
-            "type": "string",
-            "title": "Error Message"
-          },
-          "created_at": {
+          "last_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Created At"
+            "title": "Last At"
           }
         },
         "type": "object",
         "required": [
-          "id",
-          "error_message",
-          "created_at"
+          "error",
+          "count",
+          "last_at"
         ],
         "title": "GatewayErrorResponse"
       },
@@ -1443,12 +1509,7 @@
             "type": "integer",
             "title": "Failed Invocations"
           },
-          "error_count": {
-            "type": "integer",
-            "title": "Error Count",
-            "description": "Number of rows in gateway_errors for this model"
-          },
-          "daily_cost": {
+          "cost": {
             "anyOf": [
               {
                 "type": "number"
@@ -1457,8 +1518,8 @@
                 "type": "null"
               }
             ],
-            "title": "Daily Cost",
-            "description": "USD since `since`: input tokens x input_cost + output tokens x output_cost + text reasoning output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
+            "title": "Cost",
+            "description": "USD for the period: input tokens x input_cost + output tokens x output_cost + text reasoning output tokens x text_reason_output_cost (costs are per 1M tokens); null if tokens were used at an unknown cost"
           }
         },
         "type": "object",
@@ -1466,8 +1527,7 @@
           "model_name",
           "successful_invocations",
           "failed_invocations",
-          "error_count",
-          "daily_cost"
+          "cost"
         ],
         "title": "GatewayModelMetricsResponse"
       },

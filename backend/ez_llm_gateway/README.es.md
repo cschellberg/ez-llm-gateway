@@ -191,14 +191,12 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
   motivo; la consulta permanece en la sesión para poder repetirla con otro modelo, y la sesión conserva el
   último modelo que respondió. Si falla una consulta con `requery`, se conserva la respuesta anterior.
   Cualquier otro error (modelo desconocido, ningún modelo del tipo necesario...) deja la sesión sin cambios.
-- **Métricas**: `gateway_model_metrics` (una fila por modelo de la pasarela, que se elimina con él) cuenta
-  `successful_invocations` y `failed_invocations`. El error de cada fallo, resumido en 2 frases como máximo y
-  con la clave de API del modelo enmascarada, se añade a `gateway_errors` (clave externa
-  `gateway_model_metrics_id`, `error_message`, `created_at`; se elimina con la fila de métricas).
-- **Consumo de tokens**: cada consulta respondida añade una fila a `gateway_token_consumption` (clave externa
-  `llm_model_id` a `llm_models`, `created_at`, `input_tokens`, `output_tokens` (sin los tokens de razonamiento)
-  y `text_reasoning_output_tokens`, según los comunica el proveedor; vacíos si no comunica ninguno). Las
-  llamadas fallidas no añaden ninguna fila. Al eliminar el modelo LLM se eliminan sus filas.
+- **Respuestas**: cada llamada a un modelo añade una fila a `gateway_response` (clave externa `llm_model_id` a
+  `llm_models`): `created_at`, `successful` (verdadero o falso), `error` (por qué falló, resumido en 2 frases como
+  máximo y con la clave de API enmascarada; vacío si tuvo éxito), y `input_tokens`, `output_tokens` (sin los tokens
+  de razonamiento) y `text_reasoning_output_tokens`, según los comunica el proveedor (vacíos si no comunica ninguno
+  o si la llamada falló). Al quitar un modelo de la pasarela se conservan sus filas; al eliminar el modelo LLM se
+  eliminan.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/chat \
@@ -363,8 +361,8 @@ Para obtener la clave de cada proveedor, consulte
 | `GET /gateway-models` | clave de API | ninguno | Lista de `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` |
 | `POST /gateway-models` | clave de API del administrador | `model_name` | `201` con la nueva entrada de la lista |
 | `DELETE /gateway-models/{model_name}` | clave de API del administrador | ninguno | `204` |
-| `GET /gateway-models/metrics?since=<ISO 8601>` | clave de API del administrador | `since` opcional (de forma predeterminada, la medianoche en la zona horaria del servidor) | Por cada modelo de la pasarela: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (ceros si nunca se ha llamado), `daily_cost` (USD de los tokens de `gateway_token_consumption` a partir de `since`: tokens de entrada × `input_cost` + tokens de salida × `output_cost` + tokens de salida de razonamiento de texto × `text_reason_output_cost`, con los costes por 1M de tokens; `null` si se usaron tokens con un coste desconocido) |
-| `GET /gateway-models/errors?model_name=<name>` | clave de API del administrador | ninguno | Todos los errores de ese modelo de la pasarela en `gateway_errors`, primero los más recientes: `id`, `error_message`, `created_at` (`404` si no está en la pasarela) |
+| `GET /gateway-models/metrics?start=<ISO 8601>&end=<ISO 8601>` | clave de API del administrador | `start` opcional (incluido; de forma predeterminada, la medianoche de hoy en la zona horaria del servidor) y `end` opcional (excluido; de forma predeterminada, el momento actual) | Por cada modelo de la pasarela, en ese período: `model_name`, `successful_invocations`, `failed_invocations` (ceros si no se ha llamado), `cost` (USD: tokens de entrada × `input_cost` + tokens de salida × `output_cost` + tokens de salida de razonamiento de texto × `text_reason_output_cost`, con los costes por 1M de tokens; `null` si se usaron tokens con un coste desconocido). `422` si el inicio no es anterior al fin |
+| `GET /gateway-models/errors?model_name=<name>` | clave de API del administrador | `start` y `end` opcionales, como arriba | Los errores de ese modelo de la pasarela en el período, cada mensaje distinto una sola vez, primero los más recientes: `error`, `count`, `last_at` (`404` si no está en la pasarela) |
 
 - Solo se pueden añadir modelos cuyo estado en `llm_models` sea `active` (`400` en caso contrario; `404` si el
   nombre no está en `llm_models`; `409` si ya se ha añadido).

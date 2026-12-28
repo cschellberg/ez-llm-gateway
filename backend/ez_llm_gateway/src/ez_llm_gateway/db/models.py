@@ -85,9 +85,9 @@ class LLMModel(Base):
     # Price of the reasoning ("thinking") tokens, which output_cost doesn't cover.
     text_reason_output_cost: Mapped[float] = mapped_column(Double, default=0.0, server_default="0")
 
-    # Deleting a model also deletes its token consumption rows (done by the ORM; SQLite doesn't
+    # Deleting a model also deletes its gateway_response rows (done by the ORM; SQLite doesn't
     # enforce foreign keys by default, ondelete=CASCADE covers PostgreSQL/MySQL).
-    token_consumption: Mapped[list["GatewayTokenConsumption"]] = relationship(
+    responses: Mapped[list["GatewayResponse"]] = relationship(
         back_populates="llm_model", cascade="all, delete-orphan"
     )
     # Every output type the model can produce (ModelType values, at least one), e.g. ["text", "image"].
@@ -136,61 +136,24 @@ class GatewayModel(Base):
     llm_model_id: Mapped[int] = mapped_column(ForeignKey("llm_models.id"), unique=True, index=True)
 
     llm_model: Mapped[LLMModel] = relationship(lazy="joined")
+
 
-    # Removing a model from the gateway also removes its metrics. The ORM does the delete (SQLite
-    # doesn't enforce foreign keys by default); ondelete=CASCADE covers PostgreSQL/MySQL too.
-    metrics: Mapped["GatewayModelMetrics | None"] = relationship(
-        back_populates="gateway_model", cascade="all, delete-orphan"
-    )
+class GatewayResponse(Base):
+    """The outcome of one model invocation by the chat state graph: an answer or an error."""
 
-
-class GatewayModelMetrics(Base):
-    """Invocation counts for one gateway model, updated by the chat state graph."""
-
-    __tablename__ = "gateway_model_metrics"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    gateway_model_id: Mapped[int] = mapped_column(
-        ForeignKey("gateway_models.id", ondelete="CASCADE"), unique=True, index=True
-    )
-    successful_invocations: Mapped[int] = mapped_column(Integer, default=0)
-    failed_invocations: Mapped[int] = mapped_column(Integer, default=0)
-
-    gateway_model: Mapped[GatewayModel] = relationship(back_populates="metrics")
-    # Errors of failed invocations, oldest first; removed together with the metrics row.
-    errors: Mapped[list["GatewayError"]] = relationship(
-        back_populates="metrics", cascade="all, delete-orphan", order_by="GatewayError.id"
-    )
-
-
-class GatewayError(Base):
-    """The error message of one failed invocation, shortened to at most 2 sentences."""
-
-    __tablename__ = "gateway_errors"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    gateway_model_metrics_id: Mapped[int] = mapped_column(
-        ForeignKey("gateway_model_metrics.id", ondelete="CASCADE"), index=True
-    )
-    error_message: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    metrics: Mapped[GatewayModelMetrics] = relationship(back_populates="errors")
-
-
-class GatewayTokenConsumption(Base):
-    """Tokens used by one answer of the chat state graph, one row per successful model invocation."""
-
-    __tablename__ = "gateway_token_consumption"
+    __tablename__ = "gateway_response"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     llm_model_id: Mapped[int] = mapped_column(ForeignKey("llm_models.id", ondelete="CASCADE"), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # As reported by the provider; None if it didn't report them.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    successful: Mapped[bool] = mapped_column(Boolean)
+    # Why the request failed, shortened to at most 2 sentences; None if it succeeded or gave no message.
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # As reported by the provider; None if it didn't report them or the request failed.
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # output_tokens excludes the reasoning tokens, whatever the provider's convention (see
-    # graph/state_graph.token_counts). Rows from before text_reasoning_output_tokens existed have None there.
+    # graph/state_graph.token_counts).
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     text_reasoning_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    llm_model: Mapped[LLMModel] = relationship(back_populates="token_consumption")
+    llm_model: Mapped[LLMModel] = relationship(back_populates="responses")

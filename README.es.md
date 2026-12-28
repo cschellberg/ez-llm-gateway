@@ -30,8 +30,8 @@ El repositorio tiene dos partes:
   another model** (enviar a otro modelo) repite la misma pregunta con un modelo que aún no la haya
   respondido.
 - **Panel de control**: por cada modelo de la pasarela, las invocaciones correctas y fallidas, los
-  errores registrados y el coste diario desde las 12 de la noche, hora local (tokens × coste por 1M
-  de tokens).
+  errores y el coste (tokens × coste por 1M de tokens) entre una fecha y hora de inicio y otra de fin,
+  de forma predeterminada desde las 12 de la noche de hoy hasta ahora.
 - **Documentación de la API**: Swagger UI en `/docs`, con una copia incluida en el repositorio en
   [`backend/ez_llm_gateway/docs/openapi.json`](backend/ez_llm_gateway/docs/openapi.json).
 

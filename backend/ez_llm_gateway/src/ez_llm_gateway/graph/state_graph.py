@@ -14,8 +14,8 @@
   kept only if it can produce that type and read the files.
 - respond: for text, formats the conversation with a ChatPromptTemplate and calls the chosen model
   through its provider's OpenAI-compatible endpoint; for image, audio and video, generates a file
-  (graph/media.py) that the answer refers to. Either way it records success or failure in
-  gateway_model_metrics (errors go to gateway_errors).
+  (graph/media.py) that the answer refers to. Either way it adds the outcome to
+  gateway_response.
 
 State is checkpointed per thread (one thread per user session), so the conversation and the
 chosen model survive between requests. The checkpoints are in memory: a restart clears them.
@@ -36,7 +36,7 @@ from sqlalchemy import select
 
 from ez_llm_gateway.config import get_settings
 from ez_llm_gateway.db.database import SessionLocal
-from ez_llm_gateway.db.metrics import record_failure, record_success, shorten_error
+from ez_llm_gateway.db.metrics import record_response, shorten_error
 from ez_llm_gateway.db.models import GatewayModel, LLMModel, ModelStatus
 from ez_llm_gateway.graph.attachments import (
     attached_files,
@@ -443,14 +443,14 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
                 )
         except Exception as exc:
             short = shorten_error(str(exc), secret=api_key)
-            record_failure(session, gateway_model.id, short)
+            record_response(session, gateway_model.llm_model_id, successful=False, error=short)
             logger.warning("Gateway model %s failed: %s", model_name, short)
             detail = f"{model_name} failed: {short}" if short else f"{model_name} failed."
             raise ChatError(502, detail, keep_query=True) from None
-        record_success(
+        record_response(
             session,
-            gateway_model.id,
             gateway_model.llm_model_id,
+            successful=True,
             **token_counts(answer.usage_metadata),
         )
 
