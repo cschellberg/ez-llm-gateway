@@ -4,14 +4,13 @@ Run from the project root:
     python src/main.py
     uvicorn ez_llm_gateway.app:app --reload
 """
-import sqlite3
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ez_llm_gateway import __version__
-from ez_llm_gateway.config import CHECKPOINT_DB_PATH, get_settings
+from ez_llm_gateway.config import get_settings
 from ez_llm_gateway.controllers.authorization import router as authorization_router
 from ez_llm_gateway.controllers.chat import router as chat_router
 from ez_llm_gateway.controllers.gateway_models import router as gateway_models_router
@@ -27,14 +26,9 @@ from ez_llm_gateway.initial_models import import_initial_models
 async def lifespan(app: FastAPI):
     init_db()
     import_initial_models()  # only if llm_models is empty
-    # Chat session memory: LangGraph checkpoints in their own SQLite file.
-    CHECKPOINT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    checkpoint_conn = sqlite3.connect(CHECKPOINT_DB_PATH, check_same_thread=False)  # SqliteSaver locks
-    app.state.chat_graph = build_chat_graph(SqliteSaver(checkpoint_conn))
-    try:
-        yield
-    finally:
-        checkpoint_conn.close()
+    # Chat sessions are kept in memory only: they end when the backend stops.
+    app.state.chat_graph = build_chat_graph(InMemorySaver())
+    yield
 
 
 app = FastAPI(

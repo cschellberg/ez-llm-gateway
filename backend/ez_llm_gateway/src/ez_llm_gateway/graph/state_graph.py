@@ -18,7 +18,7 @@
   gateway_model_metrics (errors go to gateway_errors).
 
 State is checkpointed per thread (one thread per user session), so the conversation and the
-chosen model survive between requests and restarts.
+chosen model survive between requests. The checkpoints are in memory: a restart clears them.
 """
 import logging
 from collections.abc import Sequence

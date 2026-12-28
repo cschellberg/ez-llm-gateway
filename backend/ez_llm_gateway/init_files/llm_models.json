@@ -10,6 +10,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -22,6 +26,10 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "text"
+    ],
+    "input_types": [
+      "text",
+      "image"
     ],
     "status": "active"
   },
@@ -36,6 +44,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -47,6 +59,10 @@
     "output_cost": 60.0,
     "text_reason_output_cost": 3.0,
     "model_types": [
+      "image"
+    ],
+    "input_types": [
+      "text",
       "image"
     ],
     "status": "active"
@@ -62,6 +78,10 @@
     "model_types": [
       "image"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -74,6 +94,11 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "text"
+    ],
+    "input_types": [
+      "text",
+      "image",
+      "audio"
     ],
     "status": "active"
   },
@@ -88,6 +113,11 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image",
+      "audio"
+    ],
     "status": "active"
   },
   {
@@ -100,6 +130,9 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "audio"
+    ],
+    "input_types": [
+      "text"
     ],
     "status": "active"
   },
@@ -114,6 +147,9 @@
     "model_types": [
       "audio"
     ],
+    "input_types": [
+      "text"
+    ],
     "status": "active"
   },
   {
@@ -126,6 +162,10 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "text"
+    ],
+    "input_types": [
+      "text",
+      "image"
     ],
     "status": "active"
   },
@@ -140,6 +180,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -153,6 +197,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -164,6 +212,10 @@
     "output_cost": 5.0,
     "text_reason_output_cost": 0.0,
     "model_types": [
+      "text",
+      "image"
+    ],
+    "input_types": [
       "text",
       "image"
     ],
@@ -180,6 +232,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -192,6 +248,10 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "text"
+    ],
+    "input_types": [
+      "text",
+      "image"
     ],
     "status": "active"
   },
@@ -206,6 +266,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -219,6 +283,10 @@
     "model_types": [
       "text"
     ],
+    "input_types": [
+      "text",
+      "image"
+    ],
     "status": "active"
   },
   {
@@ -231,6 +299,10 @@
     "text_reason_output_cost": 0.0,
     "model_types": [
       "text"
+    ],
+    "input_types": [
+      "text",
+      "image"
     ],
     "status": "active"
   }

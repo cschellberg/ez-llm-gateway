@@ -3,9 +3,11 @@ import {
   addLlmModel,
   errorText,
   getLlmModel,
+  INPUT_TYPES,
   listLlmProviders,
   MODEL_TYPES,
   updateLlmModel,
+  type InputType,
   type LlmModelUpdate,
   type LlmProvider,
   type ModelInfo,
@@ -81,6 +83,7 @@ const EMPTY_MODEL: FormState = {
   output_cost: '0',
   text_reason_output_cost: '0',
   model_types: ['text'],
+  input_types: ['text'],
   status: 'active',
 }
 
@@ -131,6 +134,11 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
     set('model_types', MODEL_TYPES.filter((t) => (t === type ? checked : form.model_types.includes(t))))
   }
 
+  const toggleInputType = (type: InputType, checked: boolean) => {
+    if (!form) return
+    set('input_types', INPUT_TYPES.filter((t) => (t === type ? checked : form.input_types.includes(t))))
+  }
+
   const backToList = () => navigate('/admin/llm-models')
 
   const onSave = async (event: FormEvent<HTMLFormElement>) => {
@@ -146,7 +154,7 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
       return
     }
     if (form.model_types.length === 0) {
-      setError('Choose at least one type.')
+      setError('Choose at least one output type.')
       return
     }
     const input_cost = parseCost(form.input_cost)
@@ -273,9 +281,27 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
           value={form.text_reason_output_cost}
           onChange={(e) => set('text_reason_output_cost', e.target.value)}
         />
+        <fieldset className="field checkbox-group">
+          <legend>Input types</legend>
+          {INPUT_TYPES.map((type) => (
+            <label key={type}>
+              <input
+                type="checkbox"
+                checked={form.input_types.includes(type)}
+                disabled={type === 'text'}
+                onChange={(e) => toggleInputType(type, e.target.checked)}
+              />
+              {type}
+            </label>
+          ))}
+        </fieldset>
+        <p className="hint">
+          What the model can read. For a query with attached images or audio, the gateway only chooses models that
+          read them. Every model reads text.
+        </p>
         <div className="field-row">
           <fieldset className="field checkbox-group">
-            <legend>Types (one or more)</legend>
+            <legend>Output types (one or more)</legend>
             {MODEL_TYPES.map((type) => (
               <label key={type}>
                 <input

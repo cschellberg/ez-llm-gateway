@@ -57,6 +57,7 @@ def to_listing(gateway_model: GatewayModel) -> dict:
         "output_cost": llm.output_cost,
         "text_reason_output_cost": llm.text_reason_output_cost,
         "model_types": llm.model_types,
+        "input_types": llm.input_types,
         "status": llm.status.value,
     }
 
@@ -75,6 +76,12 @@ def list_gateway_models_cached(session: Session) -> list[dict]:
         if generation == _cache_generation:
             _cached_list = listing
     return listing
+
+
+def cache_generation() -> int:
+    """Changes whenever a GatewayModel, LLMModel or LLMProvider row does, for other caches of these tables."""
+    with _cache_lock:
+        return _cache_generation
 
 
 def invalidate_gateway_models_cache() -> None:

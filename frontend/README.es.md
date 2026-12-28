@@ -45,7 +45,7 @@ seleccionado en la lista o, si no hay ninguno o ya la ha recibido, con el modelo
 otros modelos se consultó, y el chat sigue usando el modelo nuevo. Si un modelo falla, la consulta
 permanece en el chat (marcada como "No answer", sin respuesta) para que pueda enviarla a otro modelo.
 
-El backend recuerda la conversación, así que las preguntas de seguimiento tienen contexto. **New chat**
+El backend recuerda la conversación hasta que se reinicia, así que las preguntas de seguimiento tienen contexto. **New chat**
 (chat nuevo) empieza de cero con una sesión nueva (y la lista vuelve a **Automatic**). Los errores aparecen
 en rojo y la consulta fallida vuelve al cuadro de texto. Al recargar la página también se inicia un chat
 nuevo.
@@ -109,8 +109,9 @@ los modelos.
     ya existen se actualizan y los que no están en el archivo se quedan como están. Si alguna entrada no es
     válida, no se importa nada y se muestran los errores.
 - **Edit LLM model** (editar un modelo LLM, `/admin/llm-models/<id>`): todos los campos del modelo (el ID es
-  de solo lectura). Elija su proveedor en la lista **Provider**. En **Types** (tipos), marque todos los tipos de salida que el modelo puede producir (al
-  menos uno). Los costes de entrada y de salida son números en USD por 1M de tokens (0 en un modelo nuevo);
+  de solo lectura). Elija su proveedor en la lista **Provider**. En **Output types** (tipos de salida), marque todos los tipos de salida que el modelo puede producir (al
+  menos uno), y en **Input types** (tipos de entrada), lo que puede leer (el texto siempre está marcado): para
+  los archivos adjuntos, la pasarela solo elige modelos que puedan leerlos. Los costes de entrada y de salida son números en USD por 1M de tokens (0 en un modelo nuevo);
   deje uno vacío si se desconoce o si el modelo no se cobra por token (por ejemplo, si se cobra por imagen).
   El coste de salida del razonamiento de texto es el precio de los tokens de razonamiento (0 de forma
   predeterminada). **Save** guarda los cambios y vuelve a la lista, donde un mensaje verde lo confirma (los

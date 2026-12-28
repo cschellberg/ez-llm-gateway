@@ -62,8 +62,9 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   time from settings, so changing the database URL requires a fresh process (or env vars set before
   import). `create_database()` creates the SQLite folder, or runs `CREATE DATABASE` for
   PostgreSQL/MySQL by connecting to the server-level database. `init_db()` = `create_database()` +
-  `Base.metadata.create_all()` + `_split_llm_costs()` (one-time: fills `llm_models.input_cost`/`output_cost`, doubles in USD per 1M tokens, from the old free-text `costs` via `pricing.parse_costs`) + `_convert_model_type_to_list()` (one-time: `model_type` -> `model_types`) + `_add_reasoning_columns()` + `_link_models_to_providers()` (one-time: `model_url` -> `provider_id`, via `infer_provider`) + dropping the columns listed in `_REMOVED_COLUMNS` (create_all never
-  drops anything), so new ORM models must subclass `db.database.Base` and be imported
+  `Base.metadata.create_all()`. There are no migrations (the user removed them): `create_all`
+  only creates missing tables, so a new or changed column needs a fresh database or a manual `ALTER TABLE`; tell the user.
+  New ORM models must subclass `db.database.Base` and be imported
   before `init_db()` runs. `get_session()` is the FastAPI session dependency.
 - **App** (`app.py`): builds the FastAPI `app`. Its lifespan hook calls `init_db()` at startup.
   All endpoints are `APIRouter`s in `controllers/` (`health_controller.py` for `/health`,
@@ -86,6 +87,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   admin maintains the models afterwards. `LLM_MODEL`/`LLM_API_KEY` remain for the chat graph.
 - **Model types**: `llm_models.model_types` is a JSON list of every output type the model can produce
   (at least one; validated and ordered by `LLMModel`). Assign a new list, never change it in place.
+  `input_types` (`text`, always there, `image`, `audio`) is what the model can read.
   In the chat graph and `/chat` response, `model_type` (singular) is the one type being answered with.
 - **LLM models API** (`controllers/llm_models.py`, `techspecs/llm_models_apis.md`):
   `GET /llm-models` (admin) lists all rows by name; `GET /llm-models/active` (any user via
@@ -100,9 +102,9 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   that order. Edits invalidate the gateway list cache through the ORM events.
 - **LLM providers**: `llm_providers` (`LLMProvider`: `provider_name`, `external_url`, `api_key`), linked by
   `llm_models.provider_id`. `controllers/llm_providers.py` (`/llm-providers`, `require_admin`) never returns the
-  key, only `has_api_key`. Models are always called with their provider's `api_key` (`_move_keys_to_providers()` in
-  `init_db()` moved the former `gateway_models.model_api_key` there). `external_url` is the base URL passed to `ChatOpenAI` (not a web page); `infer_provider`
-  (`graph/providers.py`) only fills it for models that come without a provider.
+  key, only `has_api_key`. Models are always called with their provider's `api_key`. `external_url` is the base URL passed to `ChatOpenAI` (not a web page); `infer_provider`
+  (`graph/providers.py`) returns a model's provider name from `llm_models_by_name()`, a dict of all models kept in
+  memory until a committed ORM change (`cache_generation()` in `db/gateway_models.py`).
 - **Gateway models**: `gateway_models` (`GatewayModel`) = FK `llm_model_id` (unique) to `llm_models`.
   `controllers/gateway_models.py` (`/gateway-models`): `GET` for any user with `get_current_user`,
   `POST` (active models only, by `model_name`) and `DELETE /{model_name:path}` for `require_admin`.
@@ -111,8 +113,8 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `LLMModel` or `LLMProvider` row. Core/bulk statements bypass these events, so change
   those tables through the ORM. `init_db()` imports the module so the listeners are registered.
 - **Chat state graph** (`graph/`, `controllers/chat.py`, `techspecs/state_graph.md`): LangGraph
-  `START -> classify -> respond -> END`, compiled once in the app lifespan with a `SqliteSaver` on
-  `<app home>/db/checkpoints.sqlite` (separate from `DATABASE_URL`) and kept on
+  `START -> classify -> respond -> END`, compiled once in the app lifespan with an `InMemorySaver`
+  (the user's choice: sessions end when the backend stops, so run one worker) and kept on
   `app.state.chat_graph`. Thread id = `user-<id>:<session_id>`. `classify` picks the model (LLM
   classifier for the type, then, among the models whose `model_types` include it, `pricing.cheapest_first` (input cost, then output cost, unknown last), which mirrors `frontend/src/pricing.ts`;
   keep them in sync); `respond` calls it via `ChatOpenAI` with its provider's `external_url` as
@@ -123,7 +125,8 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
 - **Attached files** (`graph/attachments.py`): `POST /chat/files` takes the raw file as the body (so no
   `python-multipart` dependency), detects the type from the contents and stores it in `MEDIA_DIR`. The
   query's `HumanMessage` keeps only references in `additional_kwargs["files"]`; contents are added when a model is
-  called. Which models read images/audio is inferred from the name (`can_read` in `graph/providers.py`).
+  called. A model reads images/audio if that type is in its `input_types` (`can_read` in `graph/providers.py`; the user's
+  decision, no matching on model names).
   For an image answer without an attached image, the conversation's latest image is sent along.
 - **API docs**: FastAPI serves Swagger UI at `/docs` and `/openapi.json`. `docs/openapi.json` is a
   committed copy written by `export_openapi.py`; regenerate it whenever endpoints or schemas change.

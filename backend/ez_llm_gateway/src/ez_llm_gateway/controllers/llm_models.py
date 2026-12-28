@@ -25,7 +25,7 @@ from ez_llm_gateway.db.llm_models import (
 from ez_llm_gateway.db.llm_providers import get_llm_provider
 from ez_llm_gateway.db.models import LLMModel, ModelStatus
 from ez_llm_gateway.graph.model_test import try_model
-from ez_llm_gateway.graph.providers import infer_provider
+from ez_llm_gateway.graph.providers import infer_provider, provider_from_url
 
 router = APIRouter(prefix="/llm-models", tags=["llm models"])
 
@@ -43,6 +43,7 @@ class LLMModelResponse(BaseModel):
     output_cost: float | None
     text_reason_output_cost: float
     model_types: list[Literal["text", "image", "audio", "video"]]
+    input_types: list[Literal["text", "image", "audio"]]
     status: Literal["active", "inactive"]
 
 
@@ -58,6 +59,9 @@ class _LLMModelFields(BaseModel):
     )
     model_types: list[Literal["text", "image", "audio", "video"]] = Field(
         min_length=1, description="Every output type the model can produce"
+    )
+    input_types: list[Literal["text", "image", "audio"]] = Field(
+        default=["text"], description="What the model can read; text is always included"
     )
     status: Literal["active", "inactive"]
 
@@ -82,10 +86,13 @@ class LLMModelImport(_LLMModelFields):
     @model_validator(mode="before")
     @classmethod
     def _provider_of_older_files(cls, data):
-        """Files from before llm_providers existed have a model_url instead of a provider."""
+        """Files from before llm_providers existed have a model_url instead of a provider.
+
+        A model that is already in llm_models keeps its provider; for others it's named after the URL's host.
+        """
         if isinstance(data, dict) and "provider_name" not in data and isinstance(data.get("model_url"), str):
-            name, url = infer_provider(str(data.get("model_name", "")), data["model_url"])
-            return {**data, "provider_name": name, "external_url": url}
+            name = infer_provider(str(data.get("model_name", "")).strip()) or provider_from_url(data["model_url"])
+            return {**data, "provider_name": name}
         return data
 
 

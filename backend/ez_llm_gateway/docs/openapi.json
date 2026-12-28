@@ -1537,6 +1537,18 @@
             "type": "array",
             "title": "Model Types"
           },
+          "input_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio"
+              ]
+            },
+            "type": "array",
+            "title": "Input Types"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1558,6 +1570,7 @@
           "output_cost",
           "text_reason_output_cost",
           "model_types",
+          "input_types",
           "status"
         ],
         "title": "GatewayModelResponse"
@@ -1655,6 +1668,22 @@
             "minItems": 1,
             "title": "Model Types",
             "description": "Every output type the model can produce"
+          },
+          "input_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio"
+              ]
+            },
+            "type": "array",
+            "title": "Input Types",
+            "description": "What the model can read; text is always included",
+            "default": [
+              "text"
+            ]
           },
           "status": {
             "type": "string",
@@ -1776,6 +1805,18 @@
             "type": "array",
             "title": "Model Types"
           },
+          "input_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio"
+              ]
+            },
+            "type": "array",
+            "title": "Input Types"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1797,6 +1838,7 @@
           "output_cost",
           "text_reason_output_cost",
           "model_types",
+          "input_types",
           "status"
         ],
         "title": "LLMModelResponse"
@@ -1887,6 +1929,22 @@
             "minItems": 1,
             "title": "Model Types",
             "description": "Every output type the model can produce"
+          },
+          "input_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image",
+                "audio"
+              ]
+            },
+            "type": "array",
+            "title": "Input Types",
+            "description": "What the model can read; text is always included",
+            "default": [
+              "text"
+            ]
           },
           "status": {
             "type": "string",

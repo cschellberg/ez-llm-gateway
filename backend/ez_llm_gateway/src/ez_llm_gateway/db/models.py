@@ -37,6 +37,10 @@ class ModelType(str, enum.Enum):
     VIDEO = "video"
 
 
+# What a model can be given: a prompt, and the kinds of file that can be attached to a query.
+INPUT_TYPES = (ModelType.TEXT, ModelType.IMAGE, ModelType.AUDIO)
+
+
 class ModelStatus(str, enum.Enum):
     ACTIVE = "active"
     INACTIVE = "inactive"
@@ -50,7 +54,7 @@ class LLMProvider(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     provider_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     # Base URL of the provider's OpenAI-compatible API, where its models are called. Empty only for a
-    # provider that an import or a migration added without knowing it.
+    # provider that an import added without knowing it.
     external_url: Mapped[str] = mapped_column(String(2048), default="")
     # The key the provider's models are called with; empty if there is none. Stored as given (it must be
     # sent to the provider) and never returned by the API.
@@ -69,8 +73,6 @@ class LLMModel(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     model_description: Mapped[str] = mapped_column(Text)
-    # Always set. (SQLite can't add a NOT NULL column, so in databases from before llm_providers existed
-    # the column itself allows NULL.)
     provider_id: Mapped[int] = mapped_column(ForeignKey("llm_providers.id"), index=True)
     # Prices in USD per 1 million tokens, 0 by default; None if unknown or the model isn't priced per
     # token (evaluates_none: an explicit None is stored as NULL instead of becoming the default).
@@ -91,6 +93,8 @@ class LLMModel(Base):
     # Every output type the model can produce (ModelType values, at least one), e.g. ["text", "image"].
     # Assign a new list to change it: in-place changes to a JSON column aren't tracked.
     model_types: Mapped[list[str]] = mapped_column(JSON)
+    # The kinds of input the model can read (INPUT_TYPES), always including text. Assign a new list here too.
+    input_types: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["text"])
     status: Mapped[ModelStatus] = mapped_column(
         Enum(ModelStatus, values_callable=lambda statuses: [s.value for s in statuses], name="llm_model_status"),
         default=ModelStatus.ACTIVE,
@@ -113,6 +117,14 @@ class LLMModel(Base):
         if not chosen:
             raise ValueError("A model needs at least one type")
         return [t.value for t in ModelType if t in chosen]
+
+    @validates("input_types")
+    def _normalize_input_types(self, _key: str, types: list[str]) -> list[str]:
+        """Without duplicates, in the order of INPUT_TYPES; text is always there (every model gets a prompt)."""
+        chosen = {ModelType(t) for t in types} | {ModelType.TEXT}
+        if not chosen <= set(INPUT_TYPES):
+            raise ValueError("Input types can be text, image and audio")
+        return [t.value for t in INPUT_TYPES if t in chosen]
 
 
 class GatewayModel(Base):

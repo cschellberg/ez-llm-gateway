@@ -41,6 +41,7 @@ class GatewayModelResponse(BaseModel):
     output_cost: float | None
     text_reason_output_cost: float
     model_types: list[Literal["text", "image", "audio", "video"]]
+    input_types: list[Literal["text", "image", "audio"]]
     status: Literal["active", "inactive"]
 
 

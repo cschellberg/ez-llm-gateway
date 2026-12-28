@@ -159,9 +159,9 @@ and for image, audio and video answers `media_url` and `media_mime_type`.
   skips all of them; when every active model of the type has been tried, `/chat` returns `409`. A
   new query starts the list again with the model that answers it.
 
-- **Memory**: each session's messages and chosen model are checkpointed in
-  `db/checkpoints.sqlite` (always SQLite, whatever `DATABASE_URL` is), so a session continues
-  after a restart. Later queries in a session use the same model, unless they name one with `model_name`. Sessions are per user.
+- **Memory**: each session's messages and chosen model are kept in the backend's memory, not
+  in a database: restarting the backend ends every session (an old `session_id` then starts an empty one). Run a
+  single worker process, since each would have its own sessions. Later queries in a session use the same model, unless they name one with `model_name`. Sessions are per user.
 - **Providers**: a model is called at the `external_url` of its provider, with the provider's `api_key` (see
   [LLM providers](#llm-providers)). Any API that accepts OpenAI chat completions works.
 - **Images, audio and video**: the generated file is stored in `media/user-<id>/` (git-ignored) and
@@ -177,8 +177,8 @@ and for image, audio and video answers `media_url` and `media_mime_type`.
   10 MB each), at most 5 files and 14 MB per query. They are kept in `media/user-<id>/` too. To modify an
   image, attach it and describe the change; further changes in the session work on the latest image.
   Images can be modified with Google and OpenAI (`gpt-image`) models. A query with files is always
-  classified, and the gateway only chooses models that can read them, judged by the model name
-  (`can_read` in `graph/providers.py`); a model named with `model_name` is always tried.
+  classified, and the gateway only chooses models whose `input_types` include the types of the attached
+  files (text files work with any model); a model named with `model_name` is always tried.
 - **Several types**: a session keeps its model, but if that model has several types, every query is
   classified to choose which of them to answer with.
 - **Errors**: if the model call fails (or its provider is unknown), `/chat` returns `502` with the
@@ -286,12 +286,15 @@ an `id` plus:
 | `output_cost` | Price in USD per 1 million output tokens (double); empty if unknown or not priced per token |
 | `text_reason_output_cost` | Price in USD per 1 million text reasoning output tokens (double, default 0); these tokens aren't covered by `output_cost` |
 | `model_types` | List of every output type the model can produce, at least one of `text`, `image`, `audio` and `video`, e.g. `["text", "image"]` |
+| `input_types` | List of what the model can read: `text` (always included, the default), `image` and `audio`. The gateway uses it to choose a model for a query with attached files |
 | `status` | `active` or `inactive` (deprecated or retired) |
 
 The models come from `init_files/llm_models.json`, a list of models with the fields above, except that each
 names its provider with `provider_name` and `external_url` instead of `provider_id`. Providers that don't
 exist yet are added, without an API key (files never contain keys). Older files with a `model_url` still work:
-the provider is worked out from the model's name. The file is
+a model that is already in the table keeps its provider, and for others a provider named after the URL's
+host is used, whose external URL you have to enter. In files without `input_types`, new models get only `text`.
+The file is
 imported by the installer, and also when the backend starts, but only while the `llm_models` table is
 empty. From then on the admin maintains the models (the LLM models screen and `PUT /llm-models/{id}`).
 The installed pip package has its own copy of the file, used when the app home has no
@@ -309,15 +312,15 @@ Check the costs against the providers' pricing pages before relying on them.
 |---|---|---|---|
 | `GET /llm-models` | admin API key | none | All models, active and inactive, sorted by `model_name` |
 | `GET /llm-models/active` | API key | none | Active models (the ones that can be added to the gateway), sorted by `model_name` |
-| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` (costs are numbers ≥ 0, default 0; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
+| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` (costs are numbers ≥ 0, default 0; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
 | `POST /llm-models/export` | admin API key | none | `201` with `file_name` and `exported` (number of models). Writes all models, without their `id`, to `model_exports/llm_models_<YYYYMMDD_HHMMSS_mmm>.json` (local time) in the app home |
 | `POST /llm-models/import` | admin API key | a list of models in the export format | `added` and `updated` (counts). Models are matched by `model_name`: new ones are added, existing ones updated (a cost left out keeps its value), others left alone. All or nothing: `422` if an entry is invalid, `400` if a name is repeated |
 | `GET /llm-models/{id}` | admin API key | none | One model, or `404` |
-| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
+| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
 | `POST /llm-models/{id}/test` | admin API key | none | `successful` and, if it failed, a short `error`. Sends the model a fixed, very simple query with its provider's `api_key`, which the provider charges for; image, audio and video models generate a small file, which is discarded. `404` if missing |
 | `DELETE /llm-models/{id}` | admin API key | none | `204`, the row is removed; `404` if missing, `409` if the model is in the gateway (remove it there first) |
 
-Each model has `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types` and
+Each model has `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types` and
 `status`. `PUT` is for correcting a model and for changing its status. The
 import at startup never overwrites those edits, since it only fills an empty table;
 `POST /llm-models/import` does, for the models in its list.
@@ -338,11 +341,6 @@ API.
 | `PUT /llm-providers/{id}` | admin API key | `provider_name`, `external_url`, optional `api_key` (left out: keep the stored one; empty: remove it) | The updated provider; `404` if missing, `409` if the name is taken |
 | `DELETE /llm-providers/{id}` | admin API key | none | `204`; `404` if missing, `409` while it still has models |
 
-Databases from before this table existed are converted when the backend starts: each model is linked to a
-provider worked out from its name (or, for an unknown one, the host of its old `model_url`, and then its `external_url` has to be entered), and the
-`model_url` column is removed. API keys that used to be stored per gateway model move to their provider; if a
-provider's models had different keys, the one of the model added last is kept and the log names the others.
-
 ## Gateway models
 
 The admin chooses which models from `llm_models` (see [LLM data](#llm-data)) the gateway offers.
@@ -354,7 +352,7 @@ To get a key from each provider, see [Getting provider API keys](docs/api_keys.m
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
-| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `status` |
+| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` |
 | `POST /gateway-models` | admin API key | `model_name` | `201` with the new list entry |
 | `DELETE /gateway-models/{model_name}` | admin API key | none | `204` |
 | `GET /gateway-models/metrics?since=<ISO 8601>` | admin API key | optional `since` (default: midnight in the server's time zone) | Per gateway model: `model_name`, `successful_invocations`, `failed_invocations`, `error_count` (zeros if never called), `daily_cost` (USD for the `gateway_token_consumption` tokens from `since` on: input tokens × `input_cost` + output tokens × `output_cost` + text reasoning output tokens × `text_reason_output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost) |

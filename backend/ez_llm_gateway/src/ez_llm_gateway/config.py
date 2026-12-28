@@ -30,8 +30,6 @@ ENV_FILE = APP_HOME / "env" / ".env"
 # Holds <email>.txt files with the admin's temporary password until email sending exists.
 EMAIL_DIR = APP_HOME / "email"
 DEFAULT_SQLITE_PATH = APP_HOME / "db" / "ez_llm_gateway.db"
-# LangGraph checkpoints (chat session memory). Always SQLite, whatever DATABASE_URL is.
-CHECKPOINT_DB_PATH = APP_HOME / "db" / "checkpoints.sqlite"
 # Images, audio and video generated in chats, one folder per user.
 MEDIA_DIR = APP_HOME / "media"
 # JSON exports of the llm_models table, one timestamped file per export.

@@ -27,7 +27,8 @@ const FIELD_LABELS: Record<string, string> = {
   input_cost: 'Input cost',
   output_cost: 'Output cost',
   text_reason_output_cost: 'Text reasoning output cost',
-  model_types: 'Types',
+  model_types: 'Output types',
+  input_types: 'Input types',
   status: 'Status',
   model_name: 'Model',
   query: 'Query',
@@ -132,6 +133,9 @@ export function changePassword(apiKey: string, oldPassword: string, newPassword:
 
 export const MODEL_TYPES = ['text', 'image', 'audio', 'video'] as const
 export type ModelType = (typeof MODEL_TYPES)[number]
+/** What a model can read; every model reads text. */
+export const INPUT_TYPES = ['text', 'image', 'audio'] as const
+export type InputType = (typeof INPUT_TYPES)[number]
 export type ModelStatus = 'active' | 'inactive'
 
 /** A model from llm_models; the gateway list uses the same shape (its id is the gateway entry's id). */
@@ -151,6 +155,7 @@ export interface ModelInfo {
   text_reason_output_cost: number
   /** Every output type the model can produce; at least one. */
   model_types: ModelType[]
+  input_types: InputType[]
   status: ModelStatus
 }
 

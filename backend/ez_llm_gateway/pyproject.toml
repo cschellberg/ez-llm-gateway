@@ -28,7 +28,6 @@ dependencies = [
     "openai>=2.0",
     "httpx>=0.27",
     "langgraph>=1.0",
-    "langgraph-checkpoint-sqlite>=3.0",
 ]
 
 [project.optional-dependencies]

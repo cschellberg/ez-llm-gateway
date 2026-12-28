@@ -32,7 +32,7 @@ model that answered each one. Images, audio and video are shown or played there,
 model picked in the dropdown or, if none is picked or it has already been asked, the
 cheapest model of the same type that hasn't been queried with it yet; the new answer replaces the
 old one, shows which models were also queried, and the chat keeps using the new model. If a model
-fails, the query stays in the chat (marked "No answer") so you can send it to another model. The backend remembers the conversation, so follow-up questions have
+fails, the query stays in the chat (marked "No answer") so you can send it to another model. The backend remembers the conversation until it's restarted, so follow-up questions have
 context. **New chat** starts over with a fresh session (and the dropdown back on **Automatic**). Errors appear in
 red, and the failed query is put back in the text box. Reloading the page also starts a new chat.
 
@@ -89,7 +89,8 @@ models.
   imported and the errors are shown.
 - **Edit LLM model** (`/admin/llm-models/<id>`): all fields of the model (the ID is read only). Choose its
   **Provider** in the dropdown. Tick
-  every type of output the model can produce under **Types** (at least one). Input and output
+  every type of output the model can produce under **Output types** (at least one), and what it can
+  read under **Input types** (text is always ticked); for attached files, the gateway only chooses models that read them. Input and output
   cost are numbers in USD per 1M tokens (0 for a new model); leave one empty if it's unknown or the model isn't priced
   per token (e.g. per image). Text reasoning output cost is the price of reasoning tokens (0 by default).
   **Save** stores the changes and returns to the list, where a green message confirms it (errors such as a name another model
