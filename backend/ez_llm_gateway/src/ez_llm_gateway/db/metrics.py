@@ -29,18 +29,20 @@ def record_response(
     session: Session,
     llm_model_id: int,
     successful: bool,
+    created_at: datetime,
     error: str | None = None,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
     text_reasoning_output_tokens: int | None = None,
 ) -> None:
-    """Add the gateway_response row of one invocation."""
+    """Add the gateway_response row of one invocation. Chats use response_writer.push_response instead."""
     # Added by id, not through LLMModel.responses, so the llm_models row isn't marked changed (that
     # would clear the gateway list cache on every answer).
     session.add(
         GatewayResponse(
             llm_model_id=llm_model_id,
             successful=successful,
+            created_at=created_at,
             error=error or None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,

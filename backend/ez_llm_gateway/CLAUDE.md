@@ -19,7 +19,7 @@ frontend calls under a new prefix, add that prefix to the `proxy` in `frontend/v
 `frontend/README.md`.
 
 The spec also fixes these locations: secrets go in `env/.env` (git-ignored), installers in `scripts/`,
-the single test in `tests/`, and database code in `src/ez_llm_gateway/db/`.
+the tests in `tests/`, and database code in `src/ez_llm_gateway/db/`.
 
 The three READMEs (repo root, backend, frontend) each have a Spanish version, `README.es.md`, and
 `docs/api_keys.md` has `docs/api_keys.es.md`. Change both when you change one.
@@ -35,7 +35,8 @@ python src/main.py                      # run server on HOST/PORT from env/.env 
 python src/main.py --reload --port 9000 # CLI flags override the config for one run
 uvicorn ez_llm_gateway.app:app --reload          # alternative entry point
 python -m ez_llm_gateway.export_openapi        # regenerate docs/openapi.json (Swagger)
-pytest                                  # the one test: tests/test_db_connectivity.py
+pytest                                  # tests/test_db_connectivity.py only
+pytest tests/performance_test.py        # many simultaneous chats with a mock ChatOpenAI, on db/ez_llm_gateway_test.db; run on its own
 pytest tests/test_db_connectivity.py::test_database_connectivity
 python -m build && python -m twine check dist/*  # build and validate the PyPI package
 ```
@@ -71,7 +72,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `authorization.py` mounted at `/auth`), registered in `app.py` with `include_router`.
 - **Authorization**: the `users` table (`db/models.py`) holds the spec's columns plus `id` and
   `must_change_password`. API keys are stored in plain text (the spec requires it, and login returns
-  the key), so lookup is a direct match on `api_key`. Passwords are hashed with `pwdlib` (Argon2).
+  the key), so lookup is a direct match on `api_key` in `users_by_api_key()` (`db/users.py`), a dict loaded once and created again after any committed ORM change to a `User`. Its users belong to no session: load one by id to change it. Bulk statements and changes from another process aren't noticed (restart). Passwords are hashed with `pwdlib` (Argon2).
   `auth.py` provides the request dependencies: `get_current_user` (Bearer API key, active user, no
   pending password change), `get_user_pending_password_change` (used only by `/auth/change-password`)
   and `require_admin`. New protected endpoints should depend on `get_current_user` or
@@ -118,7 +119,7 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `app.state.chat_graph`. Thread id = `user-<id>:<session_id>`. `classify` picks the model (LLM
   classifier for the type, then, among the models whose `model_types` include it, `pricing.cheapest_first` (input cost, then output cost, unknown last), which mirrors `frontend/src/pricing.ts`;
   keep them in sync); `respond` calls it via `ChatOpenAI` with its provider's `external_url` as
-  base URL and its key, and adds one `gateway_response` row per call (FK `llm_model_id`, `successful`, `error`, and tokens from `usage_metadata` via `token_counts`, which keeps `output_tokens` and `text_reasoning_output_tokens` disjoint because providers differ on whether output includes reasoning; added by id so the gateway cache isn't cleared). The dashboard's counts, errors and cost are summed from those rows for a period (`db/metrics.py`). Nodes raise
+  base URL and its key, and adds one `gateway_response` row per call (FK `llm_model_id`, `successful`, `error`, and tokens from `usage_metadata` via `token_counts`, which keeps `output_tokens` and `text_reasoning_output_tokens` disjoint because providers differ on whether output includes reasoning; `record_response` adds it by id so the gateway cache isn't cleared). Chats don't use the database themselves (the user's decision): users, `gateway_models()` and `llm_models_by_name()` (`graph/providers.py`) come from memory and are loaded again after a change, and `push_response()` queues the row for the single `response-writer` thread (`db/response_writer.py`), which the lifespan starts and, on shutdown, stops once the queue is saved. So a row can appear just after the answer; tests call `wait_until_saved()`. The dashboard's counts, errors and cost are summed from those rows for a period (`db/metrics.py`). Nodes raise
   `ChatError`; unless `keep_query` (the model couldn't be called or failed), the controller rolls the
   thread back with `update_state`. `model_name` in a request is the user's pick (chat page dropdown) and skips the choice; `model_picked` records it, so the next request without one is classified afresh, while a model the gateway chose is kept. `queried_models` lists every model tried for the last query;
   requery excludes them, and `respond` replaces the old answer only after the new model succeeds. Image, audio and video answers come from `graph/media.py` (Google: Interactions API over httpx; others: OpenAI images/audio endpoints; video only Google), are stored in `<app home>/media/user-<id>/` (`MEDIA_DIR`) and served by `GET /chat/media/{file_name}` to that user only; messages keep just the file name in `response_metadata["media"]`, never the bytes (checkpoints).

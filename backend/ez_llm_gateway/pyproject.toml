@@ -54,3 +54,5 @@ include = ["src/ez_llm_gateway", "init_files", "tests", "scripts", "README.md", 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+# Leaves out performance_test.py, which is slow and needs its own process (and database).
+python_files = ["test_*.py"]

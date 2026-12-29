@@ -14,8 +14,8 @@
   kept only if it can produce that type and read the files.
 - respond: for text, formats the conversation with a ChatPromptTemplate and calls the chosen model
   through its provider's OpenAI-compatible endpoint; for image, audio and video, generates a file
-  (graph/media.py) that the answer refers to. Either way it adds the outcome to
-  gateway_response.
+  (graph/media.py) that the answer refers to. Either way it pushes the outcome to
+  the thread that saves it in gateway_response (db/response_writer.py).
 
 State is checkpointed per thread (one thread per user session), so the conversation and the
 chosen model survive between requests. The checkpoints are in memory: a restart clears them.
@@ -32,12 +32,11 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from ez_llm_gateway.config import get_settings
-from ez_llm_gateway.db.database import SessionLocal
-from ez_llm_gateway.db.metrics import record_response, shorten_error
-from ez_llm_gateway.db.models import GatewayModel, LLMModel, ModelStatus
+from ez_llm_gateway.db.metrics import shorten_error
+from ez_llm_gateway.db.models import GatewayModel, ModelStatus
+from ez_llm_gateway.db.response_writer import push_response
 from ez_llm_gateway.graph.attachments import (
     attached_files,
     file_kind,
@@ -47,7 +46,7 @@ from ez_llm_gateway.graph.attachments import (
     read_file,
 )
 from ez_llm_gateway.graph.media import InputFile, generate_media, needs_script, save_media
-from ez_llm_gateway.graph.providers import can_read
+from ez_llm_gateway.graph.providers import can_read, gateway_models
 from ez_llm_gateway.pricing import cheapest_first
 
 logger = logging.getLogger(__name__)
@@ -231,12 +230,6 @@ def _media_answer(
 
 # --- Gateway model selection -------------------------------------------------------
 
-def _gateway_models(session) -> list[GatewayModel]:
-    return list(
-        session.scalars(select(GatewayModel).join(GatewayModel.llm_model).order_by(LLMModel.model_name))
-    )
-
-
 def _find(models: list[GatewayModel], name: str) -> GatewayModel | None:
     return next((m for m in models if m.llm_model.model_name == name), None)
 
@@ -342,117 +335,112 @@ def classify(state: ChatState) -> dict:
     model_type = state.get("model_type")  # the session's type so far
     files = attached_files(_last_query_message(messages))
 
-    with SessionLocal() as session:
-        models = _gateway_models(session)
+    models = gateway_models()
 
-        if state.get("requery"):
-            query = _last_query(messages)
-            if query is None:
-                raise ChatError(400, "There is no earlier query in this session to requery.")
-            # The old answer (if any) is replaced in respond, once the new model has answered.
-            queried = list(state.get("queried_models") or [])
-            if requested:
-                chosen = _find(models, requested)
-                if chosen is None:
-                    raise ChatError(404, f"{requested} is not a gateway model.")
-            else:
-                model_type = model_type or classify_query(query, files=files)
-                chosen = _choose(models, model_type, messages, exclude=queried)
-                if chosen is None:
-                    raise ChatError(
-                        409,
-                        f"Every active {model_type} model in the gateway "
-                        f"{'that can read the attached files ' if files else ''}"
-                        "has already been queried with this question.",
-                    )
-            name = chosen.llm_model.model_name
-            updates["queried_models"] = queried if name in queried else [*queried, name]
+    if state.get("requery"):
+        query = _last_query(messages)
+        if query is None:
+            raise ChatError(400, "There is no earlier query in this session to requery.")
+        # The old answer (if any) is replaced in respond, once the new model has answered.
+        queried = list(state.get("queried_models") or [])
+        if requested:
+            chosen = _find(models, requested)
+            if chosen is None:
+                raise ChatError(404, f"{requested} is not a gateway model.")
         else:
-            if requested:
-                chosen = _find(models, requested)
-                if chosen is None:
-                    raise ChatError(404, f"{requested} is not a gateway model.")
-                if len(chosen.llm_model.model_types) > 1:
-                    model_type = classify_query(_last_query(messages) or "", model_type, files)
+            model_type = model_type or classify_query(query, files=files)
+            chosen = _choose(models, model_type, messages, exclude=queried)
+            if chosen is None:
+                raise ChatError(
+                    409,
+                    f"Every active {model_type} model in the gateway "
+                    f"{'that can read the attached files ' if files else ''}"
+                    "has already been queried with this question.",
+                )
+        name = chosen.llm_model.model_name
+        updates["queried_models"] = queried if name in queried else [*queried, name]
+    else:
+        if requested:
+            chosen = _find(models, requested)
+            if chosen is None:
+                raise ChatError(404, f"{requested} is not a gateway model.")
+            if len(chosen.llm_model.model_types) > 1:
+                model_type = classify_query(_last_query(messages) or "", model_type, files)
+        else:
+            kept = None if state.get("model_picked") or not current else _find(models, current)
+            if kept is None or files or len(kept.llm_model.model_types) > 1:
+                model_type = classify_query(_last_query(messages) or "", model_type, files)
+            if kept is not None and (
+                not files or (model_type in kept.llm_model.model_types and _reads(kept, model_type, files))
+            ):
+                chosen = kept  # keep the model the gateway chose for the session
             else:
-                kept = None if state.get("model_picked") or not current else _find(models, current)
-                if kept is None or files or len(kept.llm_model.model_types) > 1:
-                    model_type = classify_query(_last_query(messages) or "", model_type, files)
-                if kept is not None and (
-                    not files or (model_type in kept.llm_model.model_types and _reads(kept, model_type, files))
-                ):
-                    chosen = kept  # keep the model the gateway chose for the session
-                else:
-                    chosen = _choose(models, model_type, messages)
-                if chosen is None:
-                    raise ChatError(409, _no_model(model_type, files))
-            updates["queried_models"] = [chosen.llm_model.model_name]  # a new query starts the list
+                chosen = _choose(models, model_type, messages)
+            if chosen is None:
+                raise ChatError(409, _no_model(model_type, files))
+        updates["queried_models"] = [chosen.llm_model.model_name]  # a new query starts the list
 
-        updates["model_name"] = chosen.llm_model.model_name
-        updates["model_picked"] = bool(requested)
-        updates["model_type"] = _type_for(chosen, model_type)
+    updates["model_name"] = chosen.llm_model.model_name
+    updates["model_picked"] = bool(requested)
+    updates["model_type"] = _type_for(chosen, model_type)
     return updates
 
 
 def respond(state: ChatState, config: RunnableConfig) -> dict:
     model_name = state["model_name"]
-    with SessionLocal() as session:
-        gateway_model = next(
-            (m for m in _gateway_models(session) if m.llm_model.model_name == model_name), None
+    gateway_model = _find(gateway_models(), model_name)
+    if gateway_model is None:
+        raise ChatError(409, f"{model_name} is no longer in the gateway.")
+    provider = gateway_model.llm_model.provider
+    base_url, api_key = provider.external_url, provider.api_key
+    # In both cases the query stays in the session (keep_query) so another model can be tried.
+    if not base_url:
+        raise ChatError(
+            502,
+            f"{model_name} can't be called: no external URL is stored for its provider {provider.provider_name}.",
+            keep_query=True,
         )
-        if gateway_model is None:
-            raise ChatError(409, f"{model_name} is no longer in the gateway.")
-        provider = gateway_model.llm_model.provider
-        base_url, api_key = provider.external_url, provider.api_key
-        # In both cases the query stays in the session (keep_query) so another model can be tried.
-        if not base_url:
-            raise ChatError(
-                502,
-                f"{model_name} can't be called: no external URL is stored for its provider {provider.provider_name}.",
-                keep_query=True,
-            )
-        if not api_key:
-            raise ChatError(
-                502,
-                f"{model_name} can't be called: no API key is stored for its provider {provider.provider_name}.",
-                keep_query=True,
-            )
-
-        messages = state["messages"]
-        # A requery answers the last question again: leave the old answer out of the prompt.
-        old_answer = messages[-1] if state.get("requery") and isinstance(messages[-1], AIMessage) else None
-        if old_answer is not None:
-            messages = messages[:-1]
-
-        kind = state["model_type"]
-        user_id = config["configurable"]["user_id"]
-        try:
-            if kind == "text":
-                chat_model = ChatOpenAI(
-                    model=model_name,
-                    api_key=api_key,
-                    base_url=base_url,
-                    timeout=MODEL_TIMEOUT_SECONDS,
-                    max_retries=1,
-                )
-                prepared = messages_with_files(user_id, messages, lambda file: can_read(model_name, file))
-                answer = (CHAT_PROMPT | chat_model).invoke({"messages": prepared})
-            else:
-                answer = _media_answer(
-                    kind, model_name, api_key, base_url, messages, user_id
-                )
-        except Exception as exc:
-            short = shorten_error(str(exc), secret=api_key)
-            record_response(session, gateway_model.llm_model_id, successful=False, error=short)
-            logger.warning("Gateway model %s failed: %s", model_name, short)
-            detail = f"{model_name} failed: {short}" if short else f"{model_name} failed."
-            raise ChatError(502, detail, keep_query=True) from None
-        record_response(
-            session,
-            gateway_model.llm_model_id,
-            successful=True,
-            **token_counts(answer.usage_metadata),
+    if not api_key:
+        raise ChatError(
+            502,
+            f"{model_name} can't be called: no API key is stored for its provider {provider.provider_name}.",
+            keep_query=True,
         )
+
+    messages = state["messages"]
+    # A requery answers the last question again: leave the old answer out of the prompt.
+    old_answer = messages[-1] if state.get("requery") and isinstance(messages[-1], AIMessage) else None
+    if old_answer is not None:
+        messages = messages[:-1]
+
+    kind = state["model_type"]
+    user_id = config["configurable"]["user_id"]
+    try:
+        if kind == "text":
+            chat_model = ChatOpenAI(
+                model=model_name,
+                api_key=api_key,
+                base_url=base_url,
+                timeout=MODEL_TIMEOUT_SECONDS,
+                max_retries=1,
+            )
+            prepared = messages_with_files(user_id, messages, lambda file: can_read(model_name, file))
+            answer = (CHAT_PROMPT | chat_model).invoke({"messages": prepared})
+        else:
+            answer = _media_answer(
+                kind, model_name, api_key, base_url, messages, user_id
+            )
+    except Exception as exc:
+        short = shorten_error(str(exc), secret=api_key)
+        push_response(gateway_model.llm_model_id, successful=False, error=short)
+        logger.warning("Gateway model %s failed: %s", model_name, short)
+        detail = f"{model_name} failed: {short}" if short else f"{model_name} failed."
+        raise ChatError(502, detail, keep_query=True) from None
+    push_response(
+        gateway_model.llm_model_id,
+        successful=True,
+        **token_counts(answer.usage_metadata),
+    )
 
     answer.response_metadata["gateway_model"] = model_name
     # On a requery the new answer replaces the old one only now that it succeeded.

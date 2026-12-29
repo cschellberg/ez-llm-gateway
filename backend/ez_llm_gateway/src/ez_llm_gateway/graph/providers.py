@@ -1,11 +1,12 @@
-"""What the llm_models table says about a model, looked up by its name: its provider and which files it can read."""
+"""The models as the chats see them, kept in memory: those in the gateway, and what llm_models says about a model
+(its provider and which files it can read), looked up by its name."""
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
 from ez_llm_gateway.db.database import SessionLocal
 from ez_llm_gateway.db.gateway_models import cache_generation
-from ez_llm_gateway.db.models import LLMModel
+from ez_llm_gateway.db.models import GatewayModel, LLMModel
 
 # The models by name and the cache generation they were loaded in; loaded again after any change to them.
 _loaded: tuple[int, dict[str, LLMModel]] | None = None
@@ -19,6 +20,21 @@ def llm_models_by_name() -> dict[str, LLMModel]:
         with SessionLocal() as session:
             models = session.scalars(select(LLMModel)).all()  # the provider is joined in
             loaded = _loaded = (generation, {model.model_name: model for model in models})
+    return loaded[1]
+
+
+# The gateway's models, kept the same way.
+_gateway: tuple[int, list[GatewayModel]] | None = None
+
+
+def gateway_models() -> list[GatewayModel]:
+    """The gateway's models by name, with their LLM models and providers (URL and API key included)."""
+    global _gateway
+    loaded, generation = _gateway, cache_generation()
+    if loaded is None or loaded[0] != generation:
+        with SessionLocal() as session:
+            query = select(GatewayModel).join(GatewayModel.llm_model).order_by(LLMModel.model_name)
+            loaded = _gateway = (generation, list(session.scalars(query)))  # both are joined in
     return loaded[1]
 
 

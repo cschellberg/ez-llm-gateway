@@ -18,6 +18,7 @@ from ez_llm_gateway.controllers.health_controller import router as health_router
 from ez_llm_gateway.controllers.llm_models import router as llm_models_router
 from ez_llm_gateway.controllers.llm_providers import router as llm_providers_router
 from ez_llm_gateway.db import init_db
+from ez_llm_gateway.db.response_writer import start_response_writer, stop_response_writer
 from ez_llm_gateway.graph.state_graph import build_chat_graph
 from ez_llm_gateway.initial_models import import_initial_models
 
@@ -28,7 +29,11 @@ async def lifespan(app: FastAPI):
     import_initial_models()  # only if llm_models is empty
     # Chat sessions are kept in memory only: they end when the backend stops.
     app.state.chat_graph = build_chat_graph(InMemorySaver())
-    yield
+    start_response_writer()
+    try:
+        yield
+    finally:
+        stop_response_writer()
 
 
 app = FastAPI(

@@ -32,7 +32,8 @@ ez_llm_gateway/
 │       ├── config.py        # Configuración cargada de env/.env
 │       └── db/              # Todo el código de acceso a la base de datos (engine, models, users, llm_models, gateway_models)
 ├── tests/
-│   └── test_db_connectivity.py
+│   ├── test_db_connectivity.py
+│   └── performance_test.py   # Muchos chats simultáneos con modelos simulados
 └── pyproject.toml           # Metadatos del paquete, dependencias, configuración de pytest
 ```
 
@@ -196,7 +197,9 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
   máximo y con la clave de API enmascarada; vacío si tuvo éxito), y `input_tokens`, `output_tokens` (sin los tokens
   de razonamiento) y `text_reasoning_output_tokens`, según los comunica el proveedor (vacíos si no comunica ninguno
   o si la llamada falló). Al quitar un modelo de la pasarela se conservan sus filas; al eliminar el modelo LLM se
-  eliminan.
+  eliminan. Los chats solo ponen la fila en una cola y un único hilo la guarda en la base de datos, así que una fila
+  puede aparecer un momento después de la respuesta. Al detener el backend se guarda antes el resto de la cola; si se
+  fuerza su cierre, esas filas se pierden.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/chat \
@@ -380,14 +383,28 @@ curl -X POST http://127.0.0.1:8080/gateway-models \
   -d '{"model_name": "gpt-4o-mini"}'
 ```
 
-## Ejecución de la prueba
+## Ejecución de las pruebas
 
-El proyecto tiene una sola prueba. Comprueba que la aplicación puede crear la base de datos configurada en
+La prueba de conectividad comprueba que la aplicación puede crear la base de datos configurada en
 `env/.env` y conectarse a ella. Desde la raíz del proyecto, con el entorno virtual activo:
 
 ```bash
 pytest
 ```
+
+La prueba de rendimiento ejecuta muchos hilos simultáneos que envían varias consultas distintas cada uno a través de la API
+de chat. Después muestra una tabla como la del panel, la duración de la prueba y los tiempos de respuesta, en
+milisegundos:
+
+```bash
+pytest tests/performance_test.py
+```
+
+Crea `db/ez_llm_gateway_test.db` a partir de `init_files/llm_models.json`, sobrescribiendo la de la ejecución
+anterior, y no toca su propia base de datos. No se llama a ningún proveedor: un modelo simulado espera unos
+segundos y devuelve texto aleatorio, o un error 404 en 1 de cada 20 llamadas a un modelo. Las constantes del
+principio del archivo fijan el número de hilos y de consultas, el tiempo de espera y la longitud de los textos. `pytest` sin
+argumentos no la ejecuta.
 
 ## Publicación en PyPI
 

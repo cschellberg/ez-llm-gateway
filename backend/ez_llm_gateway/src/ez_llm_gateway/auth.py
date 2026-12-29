@@ -10,9 +10,9 @@ from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
 from ez_llm_gateway.config import EMAIL_DIR
-from ez_llm_gateway.db import SessionLocal, get_session
+from ez_llm_gateway.db import SessionLocal
 from ez_llm_gateway.db.models import Role, User
-from ez_llm_gateway.db.users import admin_exists, create_user, get_user_by_api_key, get_user_by_email
+from ez_llm_gateway.db.users import admin_exists, create_user, get_user_by_email, users_by_api_key
 
 API_KEY_PREFIX = "ezlg_"
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -102,16 +102,14 @@ def create_admin_user(email: str) -> Path | None:
 
 # --- FastAPI dependencies -----------------------------------------------------
 
-def _user_from_bearer(
-    credentials: HTTPAuthorizationCredentials | None, session: Session
-) -> User:
+def _user_from_bearer(credentials: HTTPAuthorizationCredentials | None) -> User:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing API key. Send 'Authorization: Bearer <api_key>'.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    user = get_user_by_api_key(session, credentials.credentials)
+    user = users_by_api_key().get(credentials.credentials)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -125,10 +123,12 @@ def _user_from_bearer(
 
 def get_user_pending_password_change(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    session: Session = Depends(get_session),
 ) -> User:
-    """Authenticated user, even if they still have to change a temporary password."""
-    return _user_from_bearer(credentials, session)
+    """Authenticated user, even if they still have to change a temporary password.
+
+    It comes from memory and belongs to no session, so to change it load it again by id.
+    """
+    return _user_from_bearer(credentials)
 
 
 def get_current_user(user: User = Depends(get_user_pending_password_change)) -> User:

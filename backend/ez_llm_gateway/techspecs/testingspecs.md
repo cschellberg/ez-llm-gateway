@@ -1,0 +1,3 @@
+###Testing 
+
+I am going to stick with functional testing.  I want to use the init_files/llm_models.sh to initialize a test database called ez_llm_gateway_test.db.  If it exists overwrite it.  I want to retrieve the api key from the users table.  The admin email would functest@gmail.com.  Add dummy api keys for each provider.  Then create a gateway by selecting one model from each provider.  Please mock out the ChatModel calls that just returns random strings of 400 characters.  The mock chatmodel should sleep anywhere from 10 to seconds. Then create 10 threads each thread will pick a different model and query that model with a random query string of 150 characters.  At the end of test display a table similar to the dashboard.

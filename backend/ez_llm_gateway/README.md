@@ -32,7 +32,8 @@ ez_llm_gateway/
 │       ├── config.py        # Settings loaded from env/.env
 │       └── db/              # All database access code (engine, models, users, llm_models, gateway_models)
 ├── tests/
-│   └── test_db_connectivity.py
+│   ├── test_db_connectivity.py
+│   └── performance_test.py   # Many simultaneous chats with simulated models
 └── pyproject.toml           # Package metadata, dependencies, pytest config
 ```
 
@@ -190,6 +191,8 @@ and for image, audio and video answers `media_url` and `media_mime_type`.
   API key masked; empty if it succeeded), and `input_tokens`, `output_tokens` (without reasoning tokens) and
   `text_reasoning_output_tokens` as reported by the provider (empty if it reports none or the call failed).
   Removing a model from the gateway keeps its rows; deleting the LLM model deletes them.
+  Chats only put the row in a queue, and a single thread saves the queue to the database, so a row can appear a
+  moment after the answer. Stopping the backend saves the rest of the queue first; killing it loses those rows.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/chat \
@@ -371,14 +374,26 @@ curl -X POST http://127.0.0.1:8080/gateway-models \
   -d '{"model_name": "gpt-4o-mini"}'
 ```
 
-## Running the test
+## Running the tests
 
-The project has a single test. It checks that the app can create and connect to the database
+The connectivity test checks that the app can create and connect to the database
 configured in `env/.env`. From the project root, with the virtual environment active:
 
 ```bash
 pytest
 ```
+
+The performance test runs many simultaneous threads that each send several different queries through the chat API. It
+then prints a table like the dashboard's, the time the test took and the response times, in milliseconds:
+
+```bash
+pytest tests/performance_test.py
+```
+
+It creates `db/ez_llm_gateway_test.db` from `init_files/llm_models.json`, overwriting the one of the previous
+run, and doesn't touch your own database. No provider is called: a mock model waits a few seconds and
+returns random text, or a 404 error for 1 of every 20 calls to a model. The constants at the top of the file set the
+number of threads and queries, the waiting time and the text lengths. Plain `pytest` doesn't run it.
 
 ## Publishing to PyPI
 

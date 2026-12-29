@@ -108,7 +108,9 @@ def change_password(
     user: User = Depends(get_user_pending_password_change),
     session: Session = Depends(get_session),
 ) -> None:
-    # FastAPI caches get_session per request, so `user` is already attached to `session`.
+    user = session.get(User, user.id)  # the authorized user comes from memory; this one can be changed
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
     if not verify_password(body.old_password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Old password is incorrect")
     if body.new_password == body.old_password:
