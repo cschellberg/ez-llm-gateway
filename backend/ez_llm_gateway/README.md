@@ -43,6 +43,7 @@ ez_llm_gateway/
 ## Requirements
 
 - Python 3.11 or newer
+- An email API key(optional).  If absent, upon install, the temporary password will be store in the emails directory with the name <admin email>.txt
 
 ## Installing as a package
 
