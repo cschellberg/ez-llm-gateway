@@ -27,7 +27,7 @@ def _find_app_home() -> Path:
 
 APP_HOME = _find_app_home()
 ENV_FILE = APP_HOME / "env" / ".env"
-# Holds <email>.txt files with the admin's temporary password (it isn't emailed).
+# Holds <email>.txt files with the admin's temporary password when it can't be emailed.
 EMAIL_DIR = APP_HOME / "email"
 DEFAULT_SQLITE_PATH = APP_HOME / "db" / "ez_llm_gateway.db"
 # Images, audio and video generated in chats, one folder per user.

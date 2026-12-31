@@ -102,9 +102,10 @@ npm install
 npm run dev                        # http://localhost:3000
 ```
 
-**4. Inicie sesión como administrador.** La contraseña temporal está en
+**4. Inicie sesión como administrador.** Si configuró el correo en el instalador, recibirá la contraseña temporal
+por correo; si no, está en
 `backend/ez_llm_gateway/email/<correo del administrador>.txt`. Inicie sesión con ella en
-<http://localhost:3000>; se le pedirá que elija una contraseña nueva y el archivo se eliminará.
+<http://localhost:3000>; se le pedirá que elija una contraseña nueva y el archivo, si existe, se eliminará.
 Después, guarde las claves de API de sus proveedores en **Providers**, añada modelos a la pasarela y empiece a
 chatear.
 

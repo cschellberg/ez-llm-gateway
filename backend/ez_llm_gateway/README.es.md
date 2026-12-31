@@ -10,7 +10,7 @@ a ella mediante SQLAlchemy. La configuración se valida con Pydantic.
 ```
 ez_llm_gateway/
 ├── db/                      # Aquí está el archivo de la base de datos SQLite (opción predeterminada)
-├── email/                   # archivo con la contraseña temporal del administrador (ignorado por git)
+├── email/                   # archivo con la contraseña temporal del administrador, si no se envió por correo (ignorado por git)
 ├── docs/openapi.json        # Descripción OpenAPI (Swagger) de la API
 ├── docs/api_keys.es.md      # Cómo obtener la clave de API de cada proveedor
 ├── env/                     # .env con los secretos (ignorado por git)
@@ -137,7 +137,7 @@ La pasarela envía correos mediante un servidor SMTP, configurado en `env/.env`:
 En Gmail, `MAIL_API_KEY` es una [contraseña de aplicación](https://myaccount.google.com/apppasswords), no la
 contraseña normal de la cuenta. La cuenta necesita la verificación en dos pasos.
 
-Se envían correos en cuatro casos: al registrarse (`POST /auth/register` envía a cada usuario nuevo su clave de
+Se envían correos en cinco casos: al crear el administrador (su contraseña temporal), al registrarse (`POST /auth/register` envía a cada usuario nuevo su clave de
 API; si falla, solo se anota en el registro), con el botón **Send report** (enviar informe) del panel de
 control (`POST /gateway-models/report`), con la alerta de cada hora y con el informe diario: cada noche a las 00:30 (zona horaria del
 servidor) el backend envía al administrador la tabla del panel de control del día anterior, de medianoche a
@@ -287,14 +287,15 @@ Authorization: Bearer <api_key>
 
 **Usuario administrador.** El instalador crea el usuario administrador (rol `admin`) con el correo electrónico
 que introduzca y una contraseña temporal aleatoria. El correo solo se usa para crear el administrador y no se
-guarda en `env/.env`. La contraseña temporal no se envía por correo: se escribe en texto plano
-en `email/<correo del administrador>.txt`. En la base de datos se guarda su hash. Para terminar la
+guarda en `env/.env`. La contraseña temporal se envía por correo al administrador con una breve explicación. Si
+el [correo](#correo-electrónico) no está configurado o no se puede enviar, el mismo texto se escribe en
+`email/<correo del administrador>.txt`. El instalador indica cuál de los dos casos se ha dado. En la base de datos se guarda su hash. Para terminar la
 configuración:
 
 1. `POST /auth/login` con el correo del administrador y la contraseña temporal. La respuesta contiene la clave
    de API del administrador y `"password_change_required": true`.
 2. `POST /auth/change-password` con esa clave de API. Se guarda el hash de la contraseña nueva y se elimina el
-   archivo con la contraseña temporal.
+   archivo con la contraseña temporal, si existe.
 
 Hasta que se cambie la contraseña, la clave de API del administrador solo funciona con
 `/auth/change-password`. Para crear el administrador sin el instalador, ejecute

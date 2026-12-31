@@ -11,6 +11,7 @@ database before the app is imported.
 """
 import os
 import random
+import re
 import string
 import threading
 import time
@@ -40,7 +41,7 @@ from openai import NotFoundError  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from ez_llm_gateway.app import app  # noqa: E402
-from ez_llm_gateway.auth import create_admin_user  # noqa: E402
+from ez_llm_gateway.auth import create_admin_user, temporary_password_file  # noqa: E402
 from ez_llm_gateway.db.database import SessionLocal, engine  # noqa: E402
 from ez_llm_gateway.db.models import User  # noqa: E402
 from ez_llm_gateway.db.response_writer import wait_until_saved  # noqa: E402
@@ -110,8 +111,9 @@ def ok(response):
 
 def create_admin(client: TestClient) -> dict[str, str]:
     """Create the admin, replace the temporary password and return the headers with the stored API key."""
-    password_file = create_admin_user(ADMIN_EMAIL)
-    temporary_password = password_file.read_text(encoding="utf-8").strip()
+    create_admin_user(ADMIN_EMAIL)
+    text = temporary_password_file(ADMIN_EMAIL).read_text(encoding="utf-8")
+    temporary_password = re.search(r"^Temporary password: (\S+)$", text, re.MULTILINE).group(1)
     with SessionLocal() as session:
         api_key = session.scalar(select(User.api_key).where(User.email == ADMIN_EMAIL))
     headers = {"Authorization": f"Bearer {api_key}"}

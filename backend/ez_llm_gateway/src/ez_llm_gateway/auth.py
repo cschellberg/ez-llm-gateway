@@ -1,4 +1,5 @@
 """Password hashing, API keys, request authorization and admin bootstrap."""
+import logging
 import os
 import re
 import secrets
@@ -13,6 +14,9 @@ from ez_llm_gateway.config import EMAIL_DIR
 from ez_llm_gateway.db import SessionLocal
 from ez_llm_gateway.db.models import Role, User
 from ez_llm_gateway.db.users import admin_exists, create_user, get_user_by_email, users_by_api_key
+from ez_llm_gateway.mail import MailError, mail_configured, send_email
+
+logger = logging.getLogger(__name__)
 
 API_KEY_PREFIX = "ezlg_"
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -51,21 +55,37 @@ def authenticate(session: Session, email: str, password: str) -> User | None:
     return user if verify_password(password, user.hashed_password) else None
 
 
-# --- Temporary password file (admin only, not emailed) -----------------------
+# --- Temporary password (admin only) ------------------------------------------
 
 def temporary_password_file(email: str) -> Path:
     return EMAIL_DIR / f"{email}.txt"
 
 
-def _write_temporary_password(email: str, password: str) -> Path:
+def _write_temporary_password(email: str, password: str) -> None:
+    """Email the admin their temporary password, or write it to email/<email>.txt if it can't be emailed."""
+    text = (
+        "Your EZ LLM Gateway administrator account has been created.\n\n"
+        f"Email: {email}\n"
+        f"Temporary password: {password}\n\n"
+        "Log in with this email and temporary password. You will be asked to choose a new password,\n"
+        "and you can't use the gateway until you do. The temporary password then stops working.\n"
+    )
+    if mail_configured():
+        try:
+            send_email(email, "Your EZ LLM Gateway temporary password", text)
+        except MailError as exc:
+            # Only the hash is in the database, so without the file the password would be lost
+            logger.warning("The temporary password was not emailed, so it is saved to a file: %s", exc)
+        else:
+            delete_temporary_password_file(email)  # one left by an earlier install no longer works
+            return
     EMAIL_DIR.mkdir(parents=True, exist_ok=True)
     path = temporary_password_file(email)
-    path.write_text(password + "\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
-    return path
 
 
 def delete_temporary_password_file(email: str) -> None:
@@ -74,18 +94,18 @@ def delete_temporary_password_file(email: str) -> None:
 
 # --- Admin bootstrap ----------------------------------------------------------
 
-def create_admin_user(email: str) -> Path | None:
+def create_admin_user(email: str) -> bool:
     """Create the admin user with a temporary password, on first install only.
 
-    The temporary password is stored hashed in the database and in plain text in
-    email/<email>.txt. Returns that file's path, or None if an admin already exists.
+    The temporary password is stored hashed in the database and emailed to the admin, or written to
+    temporary_password_file(email) if it can't be emailed. Returns False if an admin already exists.
     """
     email = email.strip().lower()
     if not EMAIL_PATTERN.fullmatch(email):
         raise ValueError(f"Not a valid email address: {email!r}")
     with SessionLocal() as session:
         if admin_exists(session):
-            return None
+            return False
         if get_user_by_email(session, email) is not None:
             raise ValueError(f"A non-admin user with email {email} already exists")
         temporary_password = generate_temporary_password()
@@ -97,7 +117,8 @@ def create_admin_user(email: str) -> Path | None:
             role=Role.ADMIN,
             must_change_password=True,
         )
-    return _write_temporary_password(email, temporary_password)
+    _write_temporary_password(email, temporary_password)
+    return True
 
 
 # --- FastAPI dependencies -----------------------------------------------------

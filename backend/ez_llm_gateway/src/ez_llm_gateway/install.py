@@ -7,7 +7,7 @@ The admin email is not stored in the configuration.
 import argparse
 import sys
 
-from ez_llm_gateway.auth import create_admin_user
+from ez_llm_gateway.auth import create_admin_user, temporary_password_file
 from ez_llm_gateway.db import init_db
 from ez_llm_gateway.initial_models import import_initial_models
 
@@ -23,17 +23,21 @@ def main() -> int:
     if imported:
         print(f"Imported {imported} LLM models and their providers from llm_models.json.")
 
-    admin_email = args.admin_email
+    admin_email = args.admin_email.strip().lower()
     try:
-        password_file = create_admin_user(admin_email)
+        created = create_admin_user(admin_email)
     except ValueError as exc:
         print(f"Admin user not created: {exc}", file=sys.stderr)
         return 1
-    if password_file is None:
+    if not created:
         print("An admin user already exists; skipped admin creation.")
     else:
-        print(f"Admin user {admin_email.strip().lower()} created.")
-        print(f"Temporary password saved to: {password_file}")
+        print(f"Admin user {admin_email} created.")
+        password_file = temporary_password_file(admin_email)
+        if password_file.exists():
+            print(f"Temporary password saved to: {password_file}")
+        else:
+            print(f"Temporary password emailed to {admin_email}.")
         print("Log in with it via POST /auth/login, then change it via POST /auth/change-password.")
     return 0
 

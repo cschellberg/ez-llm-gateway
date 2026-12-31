@@ -77,8 +77,8 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   pending password change), `get_user_pending_password_change` (used only by `/auth/change-password`)
   and `require_admin`. New protected endpoints should depend on `get_current_user` or
   `require_admin`. The admin is created only by `python -m ez_llm_gateway.install` (called by both
-  installers). It writes the temporary password to `<app home>/email/<email>.txt`, and that file is
-  deleted when the password is changed. Only the admin gets this file.
+  installers). It emails the admin the temporary password with a short explanation; if email isn't set up or
+  fails, it writes the same text to `<app home>/email/<email>.txt`, which is deleted when the password is changed.
 - **LLM data** (`initial_models.py`): `import_initial_models()` fills `llm_models` from
   `init_files/llm_models.json` (in the app home, else the copy the wheel ships through hatch
   `force-include`), only while the table is empty. Called by `install.py` and by the app lifespan after

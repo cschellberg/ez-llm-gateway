@@ -10,7 +10,7 @@ and connects to it using SQLAlchemy. Settings are validated with Pydantic.
 ```
 ez_llm_gateway/
 ├── db/                      # SQLite database file lives here (default)
-├── email/                   # admin's temporary password file (git-ignored)
+├── email/                   # admin's temporary password file, if it wasn't emailed (git-ignored)
 ├── docs/openapi.json        # OpenAPI (Swagger) description of the API
 ├── docs/api_keys.md         # How to get each provider's API key
 ├── env/                     # .env with secrets (git-ignored)
@@ -135,7 +135,7 @@ The gateway sends email through an SMTP server, set in `env/.env`:
 For Gmail, `MAIL_API_KEY` is an [app password](https://myaccount.google.com/apppasswords), not the
 account's normal password. The account needs 2-Step Verification.
 
-Four things send email: registering (`POST /auth/register` emails new users their API key; a failure is
+Five things send email: creating the admin (their temporary password), registering (`POST /auth/register` emails new users their API key; a failure is
 only logged), the dashboard's **Send report** button (`POST /gateway-models/report`), the hourly
 alert, and the daily report: every night at 12:30 am (the server's time zone) the backend emails the admin the dashboard's
 table for the previous day, midnight to midnight. The backend must be running at that time; a missed or
@@ -279,13 +279,14 @@ Authorization: Bearer <api_key>
 
 **Admin user.** The installer creates the admin user (role `admin`) with the email you enter and a
 random temporary password. The email is used only to create the admin and isn't saved in
-`env/.env`. The temporary password isn't emailed; it is written in plain
-text to `email/<admin email>.txt`. It is stored hashed in the database. To finish setup:
+`env/.env`. The temporary password is emailed to the admin with a short explanation. If [email](#email) isn't
+set up, or the email can't be sent, the same text is written to `email/<admin email>.txt` instead. The
+installer says which. The password is stored hashed in the database. To finish setup:
 
 1. `POST /auth/login` with the admin email and the temporary password. The response contains the
    admin's API key and `"password_change_required": true`.
 2. `POST /auth/change-password` with that API key. The new password is stored hashed and the
-   temporary password file is deleted.
+   temporary password file, if there is one, is deleted.
 
 Until the password is changed, the admin's API key works only for `/auth/change-password`. To
 create the admin without the installer, run `python -m ez_llm_gateway.install --admin-email <email>`.
