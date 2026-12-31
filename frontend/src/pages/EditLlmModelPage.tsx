@@ -5,6 +5,7 @@ import {
   getLlmModel,
   INPUT_TYPES,
   listLlmProviders,
+  MODEL_STATUSES,
   MODEL_TYPES,
   updateLlmModel,
   type InputType,
@@ -40,11 +41,10 @@ export function DuplicateLlmModelPage({ id }: { id: number }) {
   )
 }
 
-const STATUSES = ['active', 'inactive'] as const
+type CostField = 'input_cost' | 'output_cost' | 'text_reason_output_cost' | 'hourly_cost_limit'
 
-type CostField = 'input_cost' | 'output_cost' | 'text_reason_output_cost'
-
-// The prices are edited as text; empty means unknown (0 for the reasoning cost).
+// The prices are edited as text; empty means unknown (0 for the reasoning cost, the backend's
+// default for the hourly limit).
 type FormState = Omit<LlmModelUpdate, CostField> & Record<CostField, string>
 
 function toForm(model: ModelInfo): FormState {
@@ -55,6 +55,7 @@ function toForm(model: ModelInfo): FormState {
     input_cost,
     output_cost,
     text_reason_output_cost,
+    hourly_cost_limit,
     ...fields
   } = model
   return {
@@ -62,6 +63,7 @@ function toForm(model: ModelInfo): FormState {
     input_cost: input_cost === null ? '' : String(input_cost),
     output_cost: output_cost === null ? '' : String(output_cost),
     text_reason_output_cost: String(text_reason_output_cost),
+    hourly_cost_limit: String(hourly_cost_limit),
   }
 }
 
@@ -82,6 +84,7 @@ const EMPTY_MODEL: FormState = {
   input_cost: '0',
   output_cost: '0',
   text_reason_output_cost: '0',
+  hourly_cost_limit: '',
   model_types: ['text'],
   input_types: ['text'],
   status: 'active',
@@ -168,7 +171,18 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
       setError('Text reasoning output cost must be a number of 0 or more.')
       return
     }
-    const model: LlmModelUpdate = { ...form, input_cost, output_cost, text_reason_output_cost: reason_cost ?? 0 }
+    const hourly_limit = parseCost(form.hourly_cost_limit)
+    if (hourly_limit === undefined) {
+      setError('Hourly cost limit must be a number of 0 or more, or empty.')
+      return
+    }
+    const model: LlmModelUpdate = {
+      ...form,
+      input_cost,
+      output_cost,
+      text_reason_output_cost: reason_cost ?? 0,
+      hourly_cost_limit: hourly_limit ?? undefined,
+    }
     setSaving(true)
     try {
       if (id === null) {
@@ -281,6 +295,16 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
           value={form.text_reason_output_cost}
           onChange={(e) => set('text_reason_output_cost', e.target.value)}
         />
+        <Field
+          label="Hourly cost limit (USD)"
+          hint="The admin gets an email when the model costs more than this in an hour. Leave it empty for the gateway’s default."
+          type="number"
+          min={0}
+          step="any"
+          inputMode="decimal"
+          value={form.hourly_cost_limit}
+          onChange={(e) => set('hourly_cost_limit', e.target.value)}
+        />
         <fieldset className="field checkbox-group">
           <legend>Input types</legend>
           {INPUT_TYPES.map((type) => (
@@ -320,7 +344,7 @@ function LlmModelForm({ session, id, copyFrom }: LlmModelFormProps) {
               value={form.status}
               onChange={(e) => set('status', e.target.value as LlmModelUpdate['status'])}
             >
-              {STATUSES.map((status) => (
+              {MODEL_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {status}
                 </option>

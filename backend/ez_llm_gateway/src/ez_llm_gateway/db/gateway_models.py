@@ -56,6 +56,7 @@ def to_listing(gateway_model: GatewayModel) -> dict:
         "input_cost": llm.input_cost,
         "output_cost": llm.output_cost,
         "text_reason_output_cost": llm.text_reason_output_cost,
+        "hourly_cost_limit": llm.hourly_cost_limit,
         "model_types": llm.model_types,
         "input_types": llm.input_types,
         "status": llm.status.value,

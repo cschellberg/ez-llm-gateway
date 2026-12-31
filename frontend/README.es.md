@@ -16,7 +16,8 @@ con su traducción cuando hace falta.
   temporal (el primer inicio de sesión del administrador), se pasa directamente a la pantalla de cambio
   de contraseña.
 - **Register** (registrarse, `/register`): correo electrónico y contraseña (al menos 8 caracteres,
-  introducida dos veces). Al completarse, la nueva clave de API se muestra y se guarda en localStorage.
+  introducida dos veces). Al completarse, la nueva clave de API se muestra y se guarda en localStorage;
+  el backend también la envía por correo si lo tiene configurado.
 - **Change password** (cambiar la contraseña, `/change-password`): contraseña actual (o temporal) y
   contraseña nueva, introducida dos veces. El backend verifica la contraseña actual antes de guardar la
   nueva.
@@ -29,7 +30,7 @@ Al cerrar sesión (arriba a la derecha) se elimina la clave de API guardada.
 consulta en el cuadro de texto y haga clic en **Submit** (enviar), o pulse Intro; Mayús+Intro añade una
 línea nueva. La consulta va al grafo de estados del backend (`POST /chat`), que elige el modelo adecuado
 más barato de la pasarela para la primera consulta y lo sigue usando. Para elegir usted el modelo,
-selecciónelo en la lista desplegable **Model** (modelo), que muestra todos los modelos de la pasarela con
+selecciónelo en la lista desplegable **Model** (modelo), que muestra todos los modelos activos de la pasarela con
 sus tipos: sus consultas irán a él hasta que cambie la selección. Al volver a **Automatic** (automático, la
 opción predeterminada), la pasarela clasifica la siguiente consulta y vuelve a elegir. La conversación y las respuestas
 aparecen en la sección situada encima del cuadro de texto, con el modelo que respondió a cada una. Las
@@ -42,8 +43,8 @@ puede seguir pidiendo cambios sobre el resultado sin volver a adjuntarla.
 
 **Submit to another model** (enviar a otro modelo) repite la última consulta con el modelo
 seleccionado en la lista o, si no hay ninguno o ya la ha recibido, con el modelo más barato del mismo tipo que aún no la haya recibido; la respuesta nueva reemplaza a la anterior e indica a qué
-otros modelos se consultó, y el chat sigue usando el modelo nuevo. Si un modelo falla, la consulta
-permanece en el chat (marcada como "No answer", sin respuesta) para que pueda enviarla a otro modelo.
+otros modelos se consultó, y el chat sigue usando el modelo nuevo. Si un modelo falla, la pasarela
+prueba por sí misma el siguiente modelo adecuado más barato; si fallan todos, la consulta permanece en el chat (marcada como "No answer", sin respuesta) para que pueda enviarla a otro modelo.
 
 El backend recuerda la conversación hasta que se reinicia, así que las preguntas de seguimiento tienen contexto. **New chat**
 (chat nuevo) empieza de cero con una sesión nueva (y la lista vuelve a **Automatic**). Los errores aparecen
@@ -82,7 +83,7 @@ Aparece en la cabecera como **LLM models** cuando el administrador ha iniciado s
 los modelos.
 
 - **LLM models** (modelos LLM, `/admin/llm-models`): una tabla con todos los modelos de la tabla
-  `llm_models` del backend (activos e inactivos), con sus tipos, su estado y sus costes de entrada, de
+  `llm_models` del backend (activos, inactivos y en pausa), con sus tipos, su estado y sus costes de entrada, de
   salida y de razonamiento por 1M de tokens (“—” si se desconocen).
   - **Type** (tipo), la lista desplegable situada encima de la tabla, limita la lista a los modelos que
     pueden producir texto, imagen, audio o vídeo; empieza en **All types** (todos los tipos), que muestra
@@ -99,6 +100,13 @@ los modelos.
     modelo una consulta muy sencilla con la clave de API guardada para su proveedor. Muestra **Successful**
     (correcto) en verde o **Unsuccessful** (fallido) en rojo, con el motivo. El proveedor
     cobra la consulta. **Close** (cerrar) cierra la ventana.
+  - **Inactivate** (desactivar), en la fila de un modelo activo o en pausa, cambia su estado a inactivo de inmediato: la
+    pasarela ya no lo elige para chats nuevos y no se puede añadir a ella. Si ya está en la pasarela, sigue en ella
+    marcado como inactivo, pero ya no aparece en la lista **Model** del chat. Los chats que ya lo usan lo conservan. Para volver a activarlo, cambie
+    su estado en **Edit**.
+  - **Pause** (pausar), en la fila de un modelo activo, lo desactiva por un tiempo: su estado pasa a ser en pausa, que
+    tiene el mismo efecto que inactivo, pero indica que el modelo volverá a usarse. **Resume** (reanudar) lo vuelve a
+    activar.
   - **Delete** (eliminar), en cada fila, pregunta "Delete permanently?" (¿eliminar definitivamente?) en la
     propia fila; **Yes, delete** (sí, eliminar) quita el modelo de `llm_models` y **Cancel** lo conserva.
     Si un modelo está en la pasarela, primero hay que quitarlo de ella.
@@ -114,7 +122,8 @@ los modelos.
   los archivos adjuntos, la pasarela solo elige modelos que puedan leerlos. Los costes de entrada y de salida son números en USD por 1M de tokens (0 en un modelo nuevo);
   deje uno vacío si se desconoce o si el modelo no se cobra por token (por ejemplo, si se cobra por imagen).
   El coste de salida del razonamiento de texto es el precio de los tokens de razonamiento (0 de forma
-  predeterminada). **Save** guarda los cambios y vuelve a la lista, donde un mensaje verde lo confirma (los
+  predeterminada). **Hourly cost limit** (límite de coste por hora) son los USD que el modelo puede costar en una hora
+  antes de que el administrador reciba un correo; vacío significa el `DEFAULT_HOURLY_COST_LIMIT` del backend. **Save** guarda los cambios y vuelve a la lista, donde un mensaje verde lo confirma (los
   errores, como un nombre que ya usa otro modelo, aparecen en rojo). **Cancel** vuelve a la lista.
 
 El backend importa su archivo `llm_models.json` por sí mismo solo cuando la tabla está vacía, así que un
@@ -144,7 +153,9 @@ tokens de salida × coste de salida, más tokens de razonamiento × coste de raz
 desconoce el precio del modelo). Los modelos con invocaciones fallidas tienen un botón **View errors** (ver errores);
 muestra los errores del modelo en el período en una tabla al final del panel, cada mensaje distinto una sola vez, con
 su recuento y la última vez que se produjo, y se cierra con **Close** (cerrar). Todo procede de las consultas del chat
-(`POST /chat`). **Refresh** (actualizar) vuelve a cargar los números.
+(`POST /chat`). **Refresh** (actualizar) vuelve a cargar los números. **Send report** (enviar
+informe) envía la tabla del período elegido al correo del administrador que ha iniciado sesión; el backend
+debe tener configurado el correo.
 
 ## Requisitos
 

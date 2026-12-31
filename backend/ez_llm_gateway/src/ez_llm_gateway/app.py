@@ -21,6 +21,7 @@ from ez_llm_gateway.db import init_db
 from ez_llm_gateway.db.response_writer import start_response_writer, stop_response_writer
 from ez_llm_gateway.graph.state_graph import build_chat_graph
 from ez_llm_gateway.initial_models import import_initial_models
+from ez_llm_gateway.report_scheduler import start_report_scheduler, stop_report_scheduler
 
 
 @asynccontextmanager
@@ -30,9 +31,11 @@ async def lifespan(app: FastAPI):
     # Chat sessions are kept in memory only: they end when the backend stops.
     app.state.chat_graph = build_chat_graph(InMemorySaver())
     start_response_writer()
+    start_report_scheduler()
     try:
         yield
     finally:
+        stop_report_scheduler()
         stop_response_writer()
 
 

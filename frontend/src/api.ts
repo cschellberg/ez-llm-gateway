@@ -27,6 +27,7 @@ const FIELD_LABELS: Record<string, string> = {
   input_cost: 'Input cost',
   output_cost: 'Output cost',
   text_reason_output_cost: 'Text reasoning output cost',
+  hourly_cost_limit: 'Hourly cost limit',
   model_types: 'Output types',
   input_types: 'Input types',
   status: 'Status',
@@ -136,7 +137,9 @@ export type ModelType = (typeof MODEL_TYPES)[number]
 /** What a model can read; every model reads text. */
 export const INPUT_TYPES = ['text', 'image', 'audio'] as const
 export type InputType = (typeof INPUT_TYPES)[number]
-export type ModelStatus = 'active' | 'inactive'
+/** Only active models are used by the gateway; paused means temporarily off, inactive retired. */
+export const MODEL_STATUSES = ['active', 'inactive', 'paused'] as const
+export type ModelStatus = (typeof MODEL_STATUSES)[number]
 
 /** A model from llm_models; the gateway list uses the same shape (its id is the gateway entry's id). */
 export interface ModelInfo {
@@ -153,6 +156,8 @@ export interface ModelInfo {
   output_cost: number | null
   /** USD per 1 million text reasoning output tokens (not covered by output_cost). */
   text_reason_output_cost: number
+  /** USD per hour; the admin gets an email when the model costs more. */
+  hourly_cost_limit: number
   /** Every output type the model can produce; at least one. */
   model_types: ModelType[]
   input_types: InputType[]
@@ -180,7 +185,10 @@ export function removeGatewayModel(apiKey: string, modelName: string) {
 
 // --- LLM models editor (admin) -------------------------------------------------
 
-export type LlmModelUpdate = Omit<ModelInfo, 'id' | 'provider_name' | 'external_url'>
+export type LlmModelUpdate = Omit<ModelInfo, 'id' | 'provider_name' | 'external_url' | 'hourly_cost_limit'> & {
+  /** Left out: the backend's DEFAULT_HOURLY_COST_LIMIT. */
+  hourly_cost_limit?: number
+}
 
 export function listLlmModels(apiKey: string) {
   return send<ModelInfo[]>('GET', '/llm-models', undefined, apiKey)
@@ -197,6 +205,13 @@ export function addLlmModel(apiKey: string, model: LlmModelUpdate) {
 
 export function updateLlmModel(apiKey: string, id: number, model: LlmModelUpdate) {
   return send<ModelInfo>('PUT', `/llm-models/${id}`, model, apiKey)
+}
+
+/** Change an LLM model's status; its other fields stay as they are stored now. */
+export async function setLlmModelStatus(apiKey: string, id: number, status: ModelStatus) {
+  // The PUT replaces every field, so start from the stored model and not from a list loaded earlier.
+  const model = await getLlmModel(apiKey, id)
+  return updateLlmModel(apiKey, id, { ...model, status })
 }
 
 /** Delete an LLM model (409 if it is still in the gateway). */
@@ -372,6 +387,21 @@ const periodQuery = ({ start, end }: Period) => ({ start: start.toISOString(), e
 export function listGatewayMetrics(apiKey: string, period: Period) {
   const query = new URLSearchParams(periodQuery(period))
   return send<GatewayModelMetrics[]>('GET', `/gateway-models/metrics?${query}`, undefined, apiKey)
+}
+
+/** The time in ISO 8601 with the local offset, e.g. 2026-01-31T00:00:00-05:00 (the report shows times in it). */
+function localIso(date: Date): string {
+  const offset = -date.getTimezoneOffset()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const local = new Date(date.getTime() + offset * 60_000).toISOString().slice(0, 19)
+  const minutes = Math.abs(offset)
+  return `${local}${offset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`
+}
+
+/** Emails the metrics of the period to the signed-in admin; returns the address. */
+export function sendGatewayReport(apiKey: string, period: Period) {
+  const query = new URLSearchParams({ start: localIso(period.start), end: localIso(period.end) })
+  return send<{ email: string }>('POST', `/gateway-models/report?${query}`, undefined, apiKey)
 }
 
 /** One error message of a model, with how often it occurred in the period. */

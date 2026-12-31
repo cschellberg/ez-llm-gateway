@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from ez_llm_gateway.auth import get_current_user, require_admin
-from ez_llm_gateway.config import MODEL_EXPORTS_DIR
+from ez_llm_gateway.config import MODEL_EXPORTS_DIR, get_settings
 from ez_llm_gateway.db import get_session
 from ez_llm_gateway.db.llm_models import (
     create_llm_model,
@@ -42,9 +42,10 @@ class LLMModelResponse(BaseModel):
     input_cost: float | None
     output_cost: float | None
     text_reason_output_cost: float
+    hourly_cost_limit: float = Field(description="USD per hour; the admin is alerted when the model costs more")
     model_types: list[Literal["text", "image", "audio", "video"]]
     input_types: list[Literal["text", "image", "audio"]]
-    status: Literal["active", "inactive"]
+    status: Literal["active", "inactive", "paused"]
 
 
 class _LLMModelFields(BaseModel):
@@ -57,13 +58,18 @@ class _LLMModelFields(BaseModel):
     text_reason_output_cost: float = Field(
         default=0, ge=0, description="USD per 1M text reasoning output tokens (not covered by output_cost)"
     )
+    hourly_cost_limit: float = Field(
+        default_factory=lambda: get_settings().default_hourly_cost_limit,
+        ge=0,
+        description="USD per hour; the admin is alerted when the model costs more. Default: DEFAULT_HOURLY_COST_LIMIT",
+    )
     model_types: list[Literal["text", "image", "audio", "video"]] = Field(
         min_length=1, description="Every output type the model can produce"
     )
     input_types: list[Literal["text", "image", "audio"]] = Field(
         default=["text"], description="What the model can read; text is always included"
     )
-    status: Literal["active", "inactive"]
+    status: Literal["active", "inactive", "paused"]
 
 
 class LLMModelUpdate(_LLMModelFields):
@@ -113,7 +119,7 @@ class LLMModelTestResponse(BaseModel):
 
 @router.get("", response_model=list[LLMModelResponse], dependencies=[Depends(require_admin)])
 def list_all_models(session: Session = Depends(get_session)) -> list[LLMModel]:
-    """All models in llm_models (active and inactive), sorted by name."""
+    """All models in llm_models, whatever their status, sorted by name."""
     return list_llm_models(session)
 
 
@@ -149,7 +155,7 @@ def add_model(body: LLMModelUpdate, session: Session = Depends(get_session)) -> 
     dependencies=[Depends(require_admin)],
 )
 def export_models(session: Session = Depends(get_session)) -> LLMModelExportResponse:
-    """Write every model (active and inactive, sorted by name) to a new JSON file in <app home>/model_exports.
+    """Write every model (whatever its status, sorted by name) to a new JSON file in <app home>/model_exports.
 
     The file is a list of models in the format that POST /llm-models/import accepts: each has its provider's
     name and URL instead of ids. API keys are not exported.
@@ -177,7 +183,7 @@ def export_models(session: Session = Depends(get_session)) -> LLMModelExportResp
 def import_models(body: list[LLMModelImport], session: Session = Depends(get_session)) -> LLMModelImportResponse:
     """Add or update models from a list in the format of an export file, matched by model_name.
 
-    A cost left out of the list is 0 for a new model and stays as it is for an existing one. Models that
+    A cost left out of the list is 0 (hourly_cost_limit: DEFAULT_HOURLY_COST_LIMIT) for a new model and stays as it is for an existing one. Models that
     aren't in the list are left alone. Providers that don't exist yet are added, without an API key. If any entry is invalid, nothing is imported.
     """
     repeated = [name for name, count in Counter(model.model_name for model in body).items() if count > 1]

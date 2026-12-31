@@ -30,6 +30,9 @@ ez_llm_gateway/
 │       ├── graph/           # LangGraph chat state graph and provider endpoints
 │       ├── pricing.py       # Cheapest-first selection by input/output cost
 │       ├── config.py        # Settings loaded from env/.env
+│       ├── mail.py          # Sends emails through the configured mail server
+│       ├── report.py        # Emails the dashboard's table and the hourly alert to the admin
+│       ├── report_scheduler.py  # Sends the previous day's report every night at 12:30 am; checks the models' limits hourly
 │       └── db/              # All database access code (engine, models, users, llm_models, gateway_models)
 ├── tests/
 │   ├── test_db_connectivity.py
@@ -74,7 +77,8 @@ as an environment variable, for example `DATABASE_URL` or `PORT`.
 The installer creates a virtual environment in `.venv` and installs the package in editable mode
 with its development tools. It then asks for the administrator's email address, the backend host
 and port (defaults `127.0.0.1` and `8080`), a few questions about the database, and the LLM model
-and API key used to classify chat queries (see [Chat](#chat-state-graph)). It writes the answers to
+and API key used to classify chat queries (see [Chat](#chat-state-graph)), and the mail server
+(see [Email](#email)). It writes the answers to
 `env/.env`, creates the database, imports the LLM models (see [LLM data](#llm-data)) and creates the admin user (see [Authorization](#authorization)).
 **Press Enter to accept the defaults.** The default is a SQLite database stored at
 `db/ez_llm_gateway.db`. PostgreSQL and MySQL also work. If you pick one of them, the installer
@@ -107,9 +111,42 @@ DATABASE_ECHO=false
 LLM_MODEL=gemini-3-flash-preview
 LLM_API_KEY=your-gemini-api-key
 # LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/   # default
+MAIL_URL=smtp://smtp.gmail.com:587
+MAIL_API_KEY=your-gmail-app-password
+MAIL_FROM=you@gmail.com
+MAX_MODEL_INVOCATION_FAILURE=4   # default
+DEFAULT_HOURLY_COST_LIMIT=1.00   # default
 ```
 
 If `env/.env` is missing, the app uses SQLite at `db/ez_llm_gateway.db`.
+
+## Email
+
+The gateway sends email through an SMTP server, set in `env/.env`:
+
+| Setting | Meaning |
+|---|---|
+| `MAIL_URL` | Mail server, default `smtp://smtp.gmail.com:587`. Use `smtps://host:465` for a server that uses TLS from the start. The connection is always encrypted. |
+| `MAIL_API_KEY` | The mail server's key or password. Email is off while it is empty. |
+| `MAIL_FROM` | The sender's address. It is also the user name, unless the URL has one, as in `smtp://apikey@smtp.sendgrid.net:587`. |
+| `MAX_MODEL_INVOCATION_FAILURE` | Failed invocations allowed per gateway model and hour, default `4`. With more, the admin gets an alert. |
+| `DEFAULT_HOURLY_COST_LIMIT` | `hourly_cost_limit` in USD of models that are added or imported without one, default `1.00`. Changing it doesn't change existing models. |
+
+For Gmail, `MAIL_API_KEY` is an [app password](https://myaccount.google.com/apppasswords), not the
+account's normal password. The account needs 2-Step Verification.
+
+Four things send email: registering (`POST /auth/register` emails new users their API key; a failure is
+only logged), the dashboard's **Send report** button (`POST /gateway-models/report`), the hourly
+alert, and the daily report: every night at 12:30 am (the server's time zone) the backend emails the admin the dashboard's
+table for the previous day, midnight to midnight. The backend must be running at that time; a missed or
+failed report isn't sent again, but **Send report** can send any period.
+
+**Hourly alert:** every hour, on the hour, the backend adds up each gateway model's calls in the hour that just
+ended (`gateway_response`). If any model failed more than `MAX_MODEL_INVOCATION_FAILURE` times or cost more than
+its `hourly_cost_limit`, the admin gets one email listing all of those models: the name, which limit was
+exceeded, failed and successful invocations, cost and cost limit. The cost of a model whose price is unknown
+can't be checked. The alert is repeated
+every hour in which a model exceeds the limit. Hours that end while the backend is stopped aren't checked.
 
 ## Running the app
 
@@ -143,6 +180,7 @@ handles it:
    same cheapest-first rules as the admin screen.
 2. **Respond**: for a text answer, the conversation is formatted with a `ChatPromptTemplate` and sent to the chosen
    model with its provider's `api_key`, through the provider's OpenAI-compatible endpoint.
+3. **Fall back**: if the model fails, the next one is tried (see **Errors** below).
 
 | Field | Meaning |
 |---|---|
@@ -182,8 +220,11 @@ and for image, audio and video answers `media_url` and `media_mime_type`.
   files (text files work with any model); a model named with `model_name` is always tried.
 - **Several types**: a session keeps its model, but if that model has several types, every query is
   classified to choose which of them to answer with.
-- **Errors**: if the model call fails (or its provider is unknown), `/chat` returns `502` with the
-  reason; the query stays in the session so it can be requeried with another model, and the session
+- **Errors**: if a model returns an error, times out or can't be called (its provider has no API key or URL), the
+  gateway tries the next cheapest active model of the same type that can read the attached files, until one
+  answers. This also applies to a model named with `model_name`. The model that answers becomes the session's
+  model, and `queried_models` shows which ones were tried. Only if every suitable model fails does `/chat` return
+  `502` with the reasons; the query stays in the session so it can be requeried with another model, and the session
   keeps the model that last answered. A failed requery keeps the previous answer. Any other error (unknown model, no model
   of the needed type, ...) leaves the session unchanged.
 - **Responses**: every call to a model adds a row to `gateway_response` (FK `llm_model_id` to `llm_models`):
@@ -238,7 +279,7 @@ Authorization: Bearer <api_key>
 
 **Admin user.** The installer creates the admin user (role `admin`) with the email you enter and a
 random temporary password. The email is used only to create the admin and isn't saved in
-`env/.env`. Until email sending exists, the temporary password is written in plain
+`env/.env`. The temporary password isn't emailed; it is written in plain
 text to `email/<admin email>.txt`. It is stored hashed in the database. To finish setup:
 
 1. `POST /auth/login` with the admin email and the temporary password. The response contains the
@@ -250,7 +291,8 @@ Until the password is changed, the admin's API key works only for `/auth/change-
 create the admin without the installer, run `python -m ez_llm_gateway.install --admin-email <email>`.
 It does nothing if an admin already exists.
 
-**Other users** register themselves and always get the role `user`.
+**Other users** register themselves and always get the role `user`. If [email](#email) is
+set up, their API key is also emailed to them.
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
@@ -285,9 +327,10 @@ an `id` plus:
 | `input_cost` | Price in USD per 1 million input tokens (double); empty if unknown or not priced per token |
 | `output_cost` | Price in USD per 1 million output tokens (double); empty if unknown or not priced per token |
 | `text_reason_output_cost` | Price in USD per 1 million text reasoning output tokens (double, default 0); these tokens aren't covered by `output_cost` |
+| `hourly_cost_limit` | Limit in USD for one hour of calls (double, default `DEFAULT_HOURLY_COST_LIMIT`). It doesn't stop the model: the admin gets an email when it is exceeded |
 | `model_types` | List of every output type the model can produce, at least one of `text`, `image`, `audio` and `video`, e.g. `["text", "image"]` |
 | `input_types` | List of what the model can read: `text` (always included, the default), `image` and `audio`. The gateway uses it to choose a model for a query with attached files |
-| `status` | `active` or `inactive` (deprecated or retired) |
+| `status` | `active`, `inactive` (deprecated or retired) or `paused` (temporarily off). The gateway only chooses active models; it treats the other two alike |
 
 The models come from `init_files/llm_models.json`, a list of models with the fields above, except that each
 names its provider with `provider_name` and `external_url` instead of `provider_id`. Providers that don't
@@ -310,17 +353,17 @@ Check the costs against the providers' pricing pages before relying on them.
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
-| `GET /llm-models` | admin API key | none | All models, active and inactive, sorted by `model_name` |
+| `GET /llm-models` | admin API key | none | All models, whatever their status, sorted by `model_name` |
 | `GET /llm-models/active` | API key | none | Active models (the ones that can be added to the gateway), sorted by `model_name` |
-| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` (costs are numbers ≥ 0, default 0; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
+| `POST /llm-models` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` (costs are numbers ≥ 0, default 0, or `DEFAULT_HOURLY_COST_LIMIT` for `hourly_cost_limit`; `input_cost` and `output_cost` can be `null`) | `201` with the new model; `409` if a model already has that name |
 | `POST /llm-models/export` | admin API key | none | `201` with `file_name` and `exported` (number of models). Writes all models, without their `id`, to `model_exports/llm_models_<YYYYMMDD_HHMMSS_mmm>.json` (local time) in the app home |
 | `POST /llm-models/import` | admin API key | a list of models in the export format | `added` and `updated` (counts). Models are matched by `model_name`: new ones are added, existing ones updated (a cost left out keeps its value), others left alone. All or nothing: `422` if an entry is invalid, `400` if a name is repeated |
 | `GET /llm-models/{id}` | admin API key | none | One model, or `404` |
-| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
+| `PUT /llm-models/{id}` | admin API key | all of `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` | The updated model; `404` if missing, `409` if another model has that name |
 | `POST /llm-models/{id}/test` | admin API key | none | `successful` and, if it failed, a short `error`. Sends the model a fixed, very simple query with its provider's `api_key`, which the provider charges for; image, audio and video models generate a small file, which is discarded. `404` if missing |
 | `DELETE /llm-models/{id}` | admin API key | none | `204`, the row is removed; `404` if missing, `409` if the model is in the gateway (remove it there first) |
 
-Each model has `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types` and
+Each model has `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types` and
 `status`. `PUT` is for correcting a model and for changing its status. The
 import at startup never overwrites those edits, since it only fills an empty table;
 `POST /llm-models/import` does, for the models in its list.
@@ -352,16 +395,17 @@ To get a key from each provider, see [Getting provider API keys](docs/api_keys.m
 
 | Endpoint | Auth | Body | Result |
 |---|---|---|---|
-| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` |
+| `GET /gateway-models` | API key | none | List of `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` |
 | `POST /gateway-models` | admin API key | `model_name` | `201` with the new list entry |
 | `DELETE /gateway-models/{model_name}` | admin API key | none | `204` |
 | `GET /gateway-models/metrics?start=<ISO 8601>&end=<ISO 8601>` | admin API key | optional `start` (inclusive; default: today's midnight in the server's time zone) and `end` (exclusive; default: now) | Per gateway model, for that period: `model_name`, `successful_invocations`, `failed_invocations` (zeros if it wasn't called), `cost` (USD: input tokens × `input_cost` + output tokens × `output_cost` + text reasoning output tokens × `text_reason_output_cost`, costs being per 1M tokens; `null` if tokens were used at an unknown cost). `422` if the start isn't before the end |
+| `POST /gateway-models/report?start=<ISO 8601>&end=<ISO 8601>` | admin API key | optional `start` and `end`, as above | Emails the metrics of the period as a table to the admin who calls it and returns `email`, the address. Times are shown in the offset they are given in. `503` if [email](#email) isn't set up, `502` if sending fails |
 | `GET /gateway-models/errors?model_name=<name>` | admin API key | optional `start` and `end`, as above | That gateway model's errors in the period, each different message once, newest first: `error`, `count`, `last_at` (`404` if not in the gateway) |
 
 - Only models whose status in `llm_models` is `active` can be added (`400` otherwise; `404` if the
   name isn't in `llm_models`; `409` if it's already added).
-- The list joins `gateway_models` with `llm_models`. If an added model is later deactivated, it stays
-  in the list with `status: inactive`.
+- The list joins `gateway_models` with `llm_models`. If an added model is later deactivated or
+  paused, it stays in the list with `status: inactive` or `paused`.
 - The list is cached in memory. The cache is cleared whenever a change to `gateway_models`,
   `llm_models` or `llm_providers` is committed. With several uvicorn workers, each worker has its own cache.
 

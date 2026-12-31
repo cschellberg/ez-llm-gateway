@@ -45,7 +45,7 @@ class ChatRequest(BaseModel):
     )
     model_name: str | None = Field(
         default=None,
-        description="Answer with this gateway model. Leave out to let the gateway choose: it keeps the model it "
+        description="Answer with this gateway model (if it fails, the gateway tries others). Leave out to let the gateway choose: it keeps the model it "
         "chose earlier in the session, or classifies the query if there is none or the last one was named here.",
     )
     files: list[ChatFile] = Field(
@@ -90,7 +90,8 @@ class ChatResponse(BaseModel):
     )
     media_mime_type: str | None = Field(default=None, description="MIME type of the file, e.g. image/png")
     queried_models: list[str] = Field(
-        description="Every model queried with the last question, in order (the last one answered)."
+        description="Every model queried with the last question, in order: the last one answered, and "
+        "earlier ones failed or, after a requery, were replaced."
     )
 
 
@@ -132,6 +133,10 @@ async def upload_chat_file(
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request, user: User = Depends(get_current_user)) -> ChatResponse:
+    """Answer a query. If the model fails, the next cheapest suitable gateway model is tried, until one answers.
+
+    `502` means that every suitable model failed; the query then stays in the session for a requery.
+    """
     session_id = body.session_id or uuid.uuid4().hex
     # Sessions are per user: another user's session_id opens a different, empty thread.
     config = {"configurable": {"thread_id": f"user-{user.id}:{session_id}", "user_id": user.id}}

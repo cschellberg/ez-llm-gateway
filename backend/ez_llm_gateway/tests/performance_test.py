@@ -28,6 +28,7 @@ TEST_DB = PROJECT / "db" / "ez_llm_gateway_test.db"
 os.environ["EZ_LLM_GATEWAY_HOME"] = str(PROJECT)
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ["LLM_API_KEY"] = ""  # never use the real key
+os.environ["MAIL_API_KEY"] = ""  # never send email
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -218,25 +219,25 @@ class PerformanceTest(unittest.TestCase):
                   f"slowest {max(times):,.0f} ms")
             print(f"Most model calls running at the same time: {_running['most']} of {THREADS}")
 
+        called, failed = Counter(), Counter()
         for model_name, response, _ in results:
-            if response.status_code == 502:  # how the gateway reports that the model failed
-                assert "404" in response.json()["detail"]
-                continue
-            answer = ok(response)
-            assert answer["model_name"] == model_name
+            answer = ok(response)  # when a model fails, the gateway answers with another one
+            queried = answer["queried_models"]
+            assert queried[0] == model_name and queried[-1] == answer["model_name"]
+            assert len(set(queried)) == len(queried)
             assert len(answer["response"]) == RESPONSE_LENGTH
-        expected = Counter(model_name for model_name, _, _ in results)
-        failed = Counter(model_name for model_name, response, _ in results if response.status_code == 502)
+            called.update(queried)
+            failed.update(queried[:-1])
         assert {m["model_name"] for m in metrics} == set(gateway)
         for m in metrics:
             name = m["model_name"]
-            assert failed[name] == expected[name] // CALLS_PER_ERROR
+            assert failed[name] == called[name] // CALLS_PER_ERROR
             assert m["failed_invocations"] == sum(e["count"] for e in m["errors"]) == failed[name]
-            assert m["successful_invocations"] == expected[name] - failed[name]
+            assert m["successful_invocations"] == called[name] - failed[name]
         # No chat waited for another one, e.g. for a database connection, unless the backend was full.
         assert _running["most"] == min(THREADS, MAX_REQUESTS)
         # Every model was called with its own provider's key.
-        assert Counter(_calls) == Counter({(name, gateway[name]): count for name, count in expected.items()})
+        assert Counter(_calls) == Counter({(name, gateway[name]): count for name, count in called.items()})
 
 
 if __name__ == "__main__":

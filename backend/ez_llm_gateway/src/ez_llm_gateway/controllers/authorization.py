@@ -1,5 +1,7 @@
 """Authorization endpoints: login, register, change password, activate/deactivate users."""
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -16,6 +18,9 @@ from ez_llm_gateway.auth import (
 from ez_llm_gateway.db import get_session
 from ez_llm_gateway.db.models import Role, User
 from ez_llm_gateway.db.users import create_user, get_user_by_email, set_active, set_password
+from ez_llm_gateway.mail import MailError, mail_configured, send_email
+
+logger = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -88,8 +93,27 @@ def login(body: LoginRequest, session: Session = Depends(get_session)) -> LoginR
     )
 
 
+def _email_api_key(email: str, api_key: str) -> None:
+    """Runs after the response; the user already has the key from it, so a failure is only logged."""
+    try:
+        send_email(
+            email,
+            "Your EZ LLM Gateway API key",
+            "Welcome to EZ LLM Gateway.\n\n"
+            f"Your API key: {api_key}\n\n"
+            "Send it in the header of each request:\n"
+            f"Authorization: Bearer {api_key}\n\n"
+            "Keep it secret: anyone who has it can use the gateway as you.\n",
+        )
+    except MailError as exc:
+        logger.warning("The API key of a new user was not emailed: %s", exc)
+
+
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterRequest, session: Session = Depends(get_session)) -> RegisterResponse:
+def register(
+    body: RegisterRequest, background_tasks: BackgroundTasks, session: Session = Depends(get_session)
+) -> RegisterResponse:
+    """Create a user and, if email is set up, email them their API key."""
     if get_user_by_email(session, body.email) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
     user = create_user(
@@ -99,6 +123,8 @@ def register(body: RegisterRequest, session: Session = Depends(get_session)) -> 
         api_key=generate_api_key(),
         role=Role.USER,
     )
+    if mail_configured():
+        background_tasks.add_task(_email_api_key, user.email, user.api_key)
     return RegisterResponse(email=user.email, role=user.role, api_key=user.api_key)
 
 

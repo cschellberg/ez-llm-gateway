@@ -30,6 +30,9 @@ ez_llm_gateway/
 │       ├── graph/           # Grafo de estados del chat (LangGraph) y endpoints de los proveedores
 │       ├── pricing.py       # Selección del más barato por coste de entrada y de salida
 │       ├── config.py        # Configuración cargada de env/.env
+│       ├── mail.py          # Envía correos mediante el servidor de correo configurado
+│       ├── report.py        # Envía al administrador la tabla del panel de control y la alerta de cada hora
+│       ├── report_scheduler.py  # Envía cada noche a las 00:30 el informe del día anterior; comprueba los límites de los modelos cada hora
 │       └── db/              # Todo el código de acceso a la base de datos (engine, models, users, llm_models, gateway_models)
 ├── tests/
 │   ├── test_db_connectivity.py
@@ -73,8 +76,9 @@ por ejemplo `DATABASE_URL` o `PORT`.
 
 El instalador crea un entorno virtual en `.venv` e instala el paquete en modo editable con sus herramientas
 de desarrollo. Después pide el correo electrónico del administrador, el host y el puerto del backend
-(`127.0.0.1` y `8080` de forma predeterminada), algunos datos de la base de datos, y el modelo LLM y la clave
-de API que se usan para clasificar las consultas del chat (consulte [Chat](#chat-grafo-de-estados)). Escribe
+(`127.0.0.1` y `8080` de forma predeterminada), algunos datos de la base de datos, el modelo LLM y la clave
+de API que se usan para clasificar las consultas del chat (consulte [Chat](#chat-grafo-de-estados)), y el
+servidor de correo (consulte [Correo electrónico](#correo-electrónico)). Escribe
 las respuestas en `env/.env`, crea la base de datos, importa los modelos LLM (consulte
 [Datos de los LLM](#datos-de-los-llm)) y crea el usuario administrador (consulte
 [Autorización](#autorización)). **Pulse Intro para aceptar los valores predeterminados.** La opción
@@ -109,9 +113,43 @@ DATABASE_ECHO=false
 LLM_MODEL=gemini-3-flash-preview
 LLM_API_KEY=your-gemini-api-key
 # LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/   # valor predeterminado
+MAIL_URL=smtp://smtp.gmail.com:587
+MAIL_API_KEY=your-gmail-app-password
+MAIL_FROM=you@gmail.com
+MAX_MODEL_INVOCATION_FAILURE=4   # valor predeterminado
+DEFAULT_HOURLY_COST_LIMIT=1.00   # valor predeterminado
 ```
 
 Si falta `env/.env`, la aplicación usa SQLite en `db/ez_llm_gateway.db`.
+
+## Correo electrónico
+
+La pasarela envía correos mediante un servidor SMTP, configurado en `env/.env`:
+
+| Ajuste | Significado |
+|---|---|
+| `MAIL_URL` | Servidor de correo; de forma predeterminada, `smtp://smtp.gmail.com:587`. Use `smtps://host:465` si el servidor usa TLS desde el principio. La conexión siempre está cifrada. |
+| `MAIL_API_KEY` | La clave o contraseña del servidor de correo. Mientras esté vacía, no se envían correos. |
+| `MAIL_FROM` | La dirección del remitente. También es el nombre de usuario, salvo que la URL incluya uno, como en `smtp://apikey@smtp.sendgrid.net:587`. |
+| `MAX_MODEL_INVOCATION_FAILURE` | Invocaciones fallidas permitidas por modelo de la pasarela y hora; de forma predeterminada, `4`. Si se supera, el administrador recibe una alerta. |
+| `DEFAULT_HOURLY_COST_LIMIT` | `hourly_cost_limit` en USD de los modelos que se añaden o importan sin indicarlo; de forma predeterminada, `1.00`. Cambiarlo no modifica los modelos existentes. |
+
+En Gmail, `MAIL_API_KEY` es una [contraseña de aplicación](https://myaccount.google.com/apppasswords), no la
+contraseña normal de la cuenta. La cuenta necesita la verificación en dos pasos.
+
+Se envían correos en cuatro casos: al registrarse (`POST /auth/register` envía a cada usuario nuevo su clave de
+API; si falla, solo se anota en el registro), con el botón **Send report** (enviar informe) del panel de
+control (`POST /gateway-models/report`), con la alerta de cada hora y con el informe diario: cada noche a las 00:30 (zona horaria del
+servidor) el backend envía al administrador la tabla del panel de control del día anterior, de medianoche a
+medianoche. El backend debe estar en ejecución a esa hora; un informe perdido o fallido no se vuelve a enviar,
+pero **Send report** puede enviar cualquier período.
+
+**Alerta de cada hora:** cada hora en punto, el backend suma las llamadas de cada modelo de la pasarela en la hora
+que acaba de terminar (`gateway_response`). Si algún modelo ha fallado más de `MAX_MODEL_INVOCATION_FAILURE` veces o
+ha costado más que su `hourly_cost_limit`, el administrador recibe un solo correo con todos esos modelos: el
+nombre, qué límite se ha superado, las invocaciones fallidas y correctas, el coste y el límite de coste. El coste de
+un modelo cuyo precio se desconoce no se puede comprobar. La alerta se repite cada hora en la que un modelo supere el límite. Las horas que terminan con
+el backend detenido no se comprueban.
 
 ## Ejecución de la aplicación
 
@@ -146,6 +184,7 @@ gestiona un grafo de estados de LangGraph:
 2. **Responder**: para una respuesta de texto, se da formato a la conversación con un `ChatPromptTemplate` y
    se envía al modelo elegido con la `api_key` de su proveedor, a través del endpoint del proveedor compatible con
    OpenAI.
+3. **Pasar al siguiente**: si el modelo falla, se prueba el siguiente (véase **Errores** más abajo).
 
 | Campo | Significado |
 |---|---|
@@ -188,8 +227,11 @@ respuestas de imagen, audio y vídeo, `media_url` y `media_mime_type`.
   prueba.
 - **Varios tipos**: una sesión conserva su modelo, pero, si ese modelo tiene varios tipos, cada consulta se
   clasifica para elegir con cuál de ellos responder.
-- **Errores**: si falla la llamada al modelo (o se desconoce su proveedor), `/chat` devuelve `502` con el
-  motivo; la consulta permanece en la sesión para poder repetirla con otro modelo, y la sesión conserva el
+- **Errores**: si un modelo devuelve un error, agota el tiempo de espera o no se puede llamar (su proveedor no tiene
+  clave de API o URL), la pasarela prueba el siguiente modelo activo más barato del mismo tipo que pueda leer los
+  archivos adjuntos, hasta que uno responda. También se aplica a un modelo indicado con `model_name`. El modelo que
+  responde pasa a ser el de la sesión, y `queried_models` muestra cuáles se han probado. Solo si fallan todos los
+  modelos adecuados devuelve `/chat` un `502` con los motivos; la consulta permanece en la sesión para poder repetirla con otro modelo, y la sesión conserva el
   último modelo que respondió. Si falla una consulta con `requery`, se conserva la respuesta anterior.
   Cualquier otro error (modelo desconocido, ningún modelo del tipo necesario...) deja la sesión sin cambios.
 - **Respuestas**: cada llamada a un modelo añade una fila a `gateway_response` (clave externa `llm_model_id` a
@@ -245,7 +287,7 @@ Authorization: Bearer <api_key>
 
 **Usuario administrador.** El instalador crea el usuario administrador (rol `admin`) con el correo electrónico
 que introduzca y una contraseña temporal aleatoria. El correo solo se usa para crear el administrador y no se
-guarda en `env/.env`. Mientras no exista el envío de correos, la contraseña temporal se escribe en texto plano
+guarda en `env/.env`. La contraseña temporal no se envía por correo: se escribe en texto plano
 en `email/<correo del administrador>.txt`. En la base de datos se guarda su hash. Para terminar la
 configuración:
 
@@ -258,7 +300,8 @@ Hasta que se cambie la contraseña, la clave de API del administrador solo funci
 `/auth/change-password`. Para crear el administrador sin el instalador, ejecute
 `python -m ez_llm_gateway.install --admin-email <correo>`. Si ya existe un administrador, no se crea otro.
 
-**Los demás usuarios** se registran por sí mismos y siempre reciben el rol `user`.
+**Los demás usuarios** se registran por sí mismos y siempre reciben el rol `user`. Si el
+[correo](#correo-electrónico) está configurado, también se les envía su clave de API.
 
 | Endpoint | Autorización | Cuerpo | Resultado |
 |---|---|---|---|
@@ -293,9 +336,10 @@ local). Cada fila tiene un `id` y además:
 | `input_cost` | Precio en USD por 1 millón de tokens de entrada (double); vacío si se desconoce o no se cobra por token |
 | `output_cost` | Precio en USD por 1 millón de tokens de salida (double); vacío si se desconoce o no se cobra por token |
 | `text_reason_output_cost` | Precio en USD por 1 millón de tokens de salida de razonamiento de texto (double, 0 de forma predeterminada); `output_cost` no cubre estos tokens |
+| `hourly_cost_limit` | Límite en USD para una hora de llamadas (double; de forma predeterminada, `DEFAULT_HOURLY_COST_LIMIT`). No detiene el modelo: el administrador recibe un correo cuando se supera |
 | `model_types` | Lista de todos los tipos de salida que el modelo puede producir, al menos uno de `text`, `image`, `audio` y `video`, por ejemplo `["text", "image"]` |
 | `input_types` | Lista de lo que el modelo puede leer: `text` (siempre incluido, el valor predeterminado), `image` y `audio`. La pasarela la usa para elegir un modelo cuando la consulta lleva archivos adjuntos |
-| `status` | `active` (activo) o `inactive` (inactivo: obsoleto o retirado) |
+| `status` | `active` (activo), `inactive` (inactivo: obsoleto o retirado) o `paused` (en pausa: desactivado temporalmente). La pasarela solo elige modelos activos; trata igual los otros dos |
 
 Los modelos proceden de `init_files/llm_models.json`, una lista de modelos con los campos anteriores, salvo que
 cada uno indica su proveedor con `provider_name` y `external_url` en lugar de `provider_id`. Los proveedores que
@@ -318,18 +362,18 @@ Compruebe los costes en las páginas de precios de los proveedores antes de conf
 
 | Endpoint | Autorización | Cuerpo | Resultado |
 |---|---|---|---|
-| `GET /llm-models` | clave de API del administrador | ninguno | Todos los modelos, activos e inactivos, ordenados por `model_name` |
+| `GET /llm-models` | clave de API del administrador | ninguno | Todos los modelos, sea cual sea su estado, ordenados por `model_name` |
 | `GET /llm-models/active` | clave de API | ninguno | Los modelos activos (los que se pueden añadir a la pasarela), ordenados por `model_name` |
-| `POST /llm-models` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` (los costes son números ≥ 0, 0 de forma predeterminada; `input_cost` y `output_cost` pueden ser `null`) | `201` con el modelo nuevo; `409` si ya hay un modelo con ese nombre |
+| `POST /llm-models` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` (los costes son números ≥ 0, 0 de forma predeterminada, o `DEFAULT_HOURLY_COST_LIMIT` para `hourly_cost_limit`; `input_cost` y `output_cost` pueden ser `null`) | `201` con el modelo nuevo; `409` si ya hay un modelo con ese nombre |
 | `POST /llm-models/export` | clave de API del administrador | ninguno | `201` con `file_name` y `exported` (número de modelos). Escribe todos los modelos, sin su `id`, en `model_exports/llm_models_<YYYYMMDD_HHMMSS_mmm>.json` (hora local) en la carpeta de la aplicación |
 | `POST /llm-models/import` | clave de API del administrador | una lista de modelos en el formato de exportación | `added` y `updated` (recuentos de añadidos y actualizados). Los modelos se identifican por `model_name`: los nuevos se añaden, los existentes se actualizan (si se omite un coste, conserva su valor) y los demás no se tocan. Todo o nada: `422` si una entrada no es válida, `400` si un nombre está repetido |
 | `GET /llm-models/{id}` | clave de API del administrador | ninguno | Un modelo, o `404` |
-| `PUT /llm-models/{id}` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` | El modelo actualizado; `404` si no existe, `409` si otro modelo tiene ese nombre |
+| `PUT /llm-models/{id}` | clave de API del administrador | todos estos campos: `model_name`, `model_description`, `provider_id`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` | El modelo actualizado; `404` si no existe, `409` si otro modelo tiene ese nombre |
 | `POST /llm-models/{id}/test` | clave de API del administrador | ninguno | `successful` y, si ha fallado, un `error` breve. Envía al modelo una consulta fija muy sencilla con la `api_key` de su proveedor, que el proveedor cobra; los modelos de imagen, audio y vídeo generan un archivo pequeño, que se descarta. `404` si no existe |
 | `DELETE /llm-models/{id}` | clave de API del administrador | ninguno | `204`, se elimina la fila; `404` si no existe, `409` si el modelo está en la pasarela (quítelo primero de ella) |
 
 Cada modelo tiene `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`,
-`text_reason_output_cost`, `model_types`, `input_types` y `status`. `PUT` sirve para corregir un modelo y para cambiar su
+`text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types` y `status`. `PUT` sirve para corregir un modelo y para cambiar su
 estado. La importación al arrancar nunca sobrescribe esos cambios, porque solo rellena una tabla vacía;
 `POST /llm-models/import` sí los sobrescribe en los modelos de su lista.
 
@@ -361,16 +405,17 @@ Para obtener la clave de cada proveedor, consulte
 
 | Endpoint | Autorización | Cuerpo | Resultado |
 |---|---|---|---|
-| `GET /gateway-models` | clave de API | ninguno | Lista de `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `model_types`, `input_types`, `status` |
+| `GET /gateway-models` | clave de API | ninguno | Lista de `id`, `model_name`, `model_description`, `provider_id`, `provider_name`, `external_url`, `input_cost`, `output_cost`, `text_reason_output_cost`, `hourly_cost_limit`, `model_types`, `input_types`, `status` |
 | `POST /gateway-models` | clave de API del administrador | `model_name` | `201` con la nueva entrada de la lista |
 | `DELETE /gateway-models/{model_name}` | clave de API del administrador | ninguno | `204` |
 | `GET /gateway-models/metrics?start=<ISO 8601>&end=<ISO 8601>` | clave de API del administrador | `start` opcional (incluido; de forma predeterminada, la medianoche de hoy en la zona horaria del servidor) y `end` opcional (excluido; de forma predeterminada, el momento actual) | Por cada modelo de la pasarela, en ese período: `model_name`, `successful_invocations`, `failed_invocations` (ceros si no se ha llamado), `cost` (USD: tokens de entrada × `input_cost` + tokens de salida × `output_cost` + tokens de salida de razonamiento de texto × `text_reason_output_cost`, con los costes por 1M de tokens; `null` si se usaron tokens con un coste desconocido). `422` si el inicio no es anterior al fin |
+| `POST /gateway-models/report?start=<ISO 8601>&end=<ISO 8601>` | clave de API del administrador | `start` y `end` opcionales, como arriba | Envía las métricas del período en una tabla al correo del administrador que lo llama y devuelve `email`, la dirección. Las horas se muestran en el desfase horario con el que se indican. `503` si el [correo](#correo-electrónico) no está configurado, `502` si falla el envío |
 | `GET /gateway-models/errors?model_name=<name>` | clave de API del administrador | `start` y `end` opcionales, como arriba | Los errores de ese modelo de la pasarela en el período, cada mensaje distinto una sola vez, primero los más recientes: `error`, `count`, `last_at` (`404` si no está en la pasarela) |
 
 - Solo se pueden añadir modelos cuyo estado en `llm_models` sea `active` (`400` en caso contrario; `404` si el
   nombre no está en `llm_models`; `409` si ya se ha añadido).
-- La lista combina `gateway_models` con `llm_models`. Si un modelo añadido se desactiva más tarde, permanece en
-  la lista con `status: inactive`.
+- La lista combina `gateway_models` con `llm_models`. Si un modelo añadido se desactiva o se pone en pausa más tarde,
+  permanece en la lista con `status: inactive` o `paused`.
 - La lista se guarda en una caché en memoria. La caché se vacía cada vez que se confirma un cambio en
   `gateway_models`, `llm_models` o `llm_providers`. Con varios procesos de uvicorn, cada uno tiene su propia caché.
 

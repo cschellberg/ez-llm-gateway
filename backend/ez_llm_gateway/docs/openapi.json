@@ -76,6 +76,7 @@
           "authorization"
         ],
         "summary": "Register",
+        "description": "Create a user and, if email is set up, email them their API key.",
         "operationId": "register_auth_register_post",
         "requestBody": {
           "content": {
@@ -397,6 +398,83 @@
         }
       }
     },
+    "/gateway-models/report": {
+      "post": {
+        "tags": [
+          "gateway models"
+        ],
+        "summary": "Email Report",
+        "description": "Email the dashboard's table for a period to the admin who asks for it. Times are shown in the offset given.",
+        "operationId": "email_report_gateway_models_report_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone.",
+              "title": "Start"
+            },
+            "description": "Start of the period (inclusive) as ISO 8601 with an offset, e.g. the caller's local midnight. Default: today's midnight in the server's time zone."
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the period (exclusive). Default: now.",
+              "title": "End"
+            },
+            "description": "End of the period (exclusive). Default: now."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/gateway-models/errors": {
       "get": {
         "tags": [
@@ -536,7 +614,7 @@
           "llm models"
         ],
         "summary": "List All Models",
-        "description": "All models in llm_models (active and inactive), sorted by name.",
+        "description": "All models in llm_models, whatever their status, sorted by name.",
         "operationId": "list_all_models_llm_models_get",
         "responses": {
           "200": {
@@ -612,7 +690,7 @@
           "llm models"
         ],
         "summary": "Export Models",
-        "description": "Write every model (active and inactive, sorted by name) to a new JSON file in <app home>/model_exports.\n\nThe file is a list of models in the format that POST /llm-models/import accepts: each has its provider's\nname and URL instead of ids. API keys are not exported.",
+        "description": "Write every model (whatever its status, sorted by name) to a new JSON file in <app home>/model_exports.\n\nThe file is a list of models in the format that POST /llm-models/import accepts: each has its provider's\nname and URL instead of ids. API keys are not exported.",
         "operationId": "export_models_llm_models_export_post",
         "responses": {
           "201": {
@@ -639,7 +717,7 @@
           "llm models"
         ],
         "summary": "Import Models",
-        "description": "Add or update models from a list in the format of an export file, matched by model_name.\n\nA cost left out of the list is 0 for a new model and stays as it is for an existing one. Models that\naren't in the list are left alone. Providers that don't exist yet are added, without an API key. If any entry is invalid, nothing is imported.",
+        "description": "Add or update models from a list in the format of an export file, matched by model_name.\n\nA cost left out of the list is 0 (hourly_cost_limit: DEFAULT_HOURLY_COST_LIMIT) for a new model and stays as it is for an existing one. Models that\naren't in the list are left alone. Providers that don't exist yet are added, without an API key. If any entry is invalid, nothing is imported.",
         "operationId": "import_models_llm_models_import_post",
         "requestBody": {
           "content": {
@@ -1194,6 +1272,7 @@
           "chat"
         ],
         "summary": "Chat",
+        "description": "Answer a query. If the model fails, the next cheapest suitable gateway model is tried, until one answers.\n\n`502` means that every suitable model failed; the query then stays in the session for a requery.",
         "operationId": "chat_chat_post",
         "requestBody": {
           "content": {
@@ -1377,7 +1456,7 @@
               }
             ],
             "title": "Model Name",
-            "description": "Answer with this gateway model. Leave out to let the gateway choose: it keeps the model it chose earlier in the session, or classifies the query if there is none or the last one was named here."
+            "description": "Answer with this gateway model (if it fails, the gateway tries others). Leave out to let the gateway choose: it keeps the model it chose earlier in the session, or classifies the query if there is none or the last one was named here."
           },
           "files": {
             "items": {
@@ -1449,7 +1528,7 @@
             },
             "type": "array",
             "title": "Queried Models",
-            "description": "Every model queried with the last question, in order (the last one answered)."
+            "description": "Every model queried with the last question, in order: the last one answered, and earlier ones failed or, after a requery, were replaced."
           }
         },
         "type": "object",
@@ -1584,6 +1663,10 @@
             "type": "number",
             "title": "Text Reason Output Cost"
           },
+          "hourly_cost_limit": {
+            "type": "number",
+            "title": "Hourly Cost Limit"
+          },
           "model_types": {
             "items": {
               "type": "string",
@@ -1613,7 +1696,8 @@
             "type": "string",
             "enum": [
               "active",
-              "inactive"
+              "inactive",
+              "paused"
             ],
             "title": "Status"
           }
@@ -1629,6 +1713,7 @@
           "input_cost",
           "output_cost",
           "text_reason_output_cost",
+          "hourly_cost_limit",
           "model_types",
           "input_types",
           "status"
@@ -1714,6 +1799,12 @@
             "description": "USD per 1M text reasoning output tokens (not covered by output_cost)",
             "default": 0
           },
+          "hourly_cost_limit": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Hourly Cost Limit",
+            "description": "USD per hour; the admin is alerted when the model costs more. Default: DEFAULT_HOURLY_COST_LIMIT"
+          },
           "model_types": {
             "items": {
               "type": "string",
@@ -1749,7 +1840,8 @@
             "type": "string",
             "enum": [
               "active",
-              "inactive"
+              "inactive",
+              "paused"
             ],
             "title": "Status"
           },
@@ -1852,6 +1944,11 @@
             "type": "number",
             "title": "Text Reason Output Cost"
           },
+          "hourly_cost_limit": {
+            "type": "number",
+            "title": "Hourly Cost Limit",
+            "description": "USD per hour; the admin is alerted when the model costs more"
+          },
           "model_types": {
             "items": {
               "type": "string",
@@ -1881,7 +1978,8 @@
             "type": "string",
             "enum": [
               "active",
-              "inactive"
+              "inactive",
+              "paused"
             ],
             "title": "Status"
           }
@@ -1897,6 +1995,7 @@
           "input_cost",
           "output_cost",
           "text_reason_output_cost",
+          "hourly_cost_limit",
           "model_types",
           "input_types",
           "status"
@@ -1975,6 +2074,12 @@
             "description": "USD per 1M text reasoning output tokens (not covered by output_cost)",
             "default": 0
           },
+          "hourly_cost_limit": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Hourly Cost Limit",
+            "description": "USD per hour; the admin is alerted when the model costs more. Default: DEFAULT_HOURLY_COST_LIMIT"
+          },
           "model_types": {
             "items": {
               "type": "string",
@@ -2010,7 +2115,8 @@
             "type": "string",
             "enum": [
               "active",
-              "inactive"
+              "inactive",
+              "paused"
             ],
             "title": "Status"
           },
@@ -2209,6 +2315,20 @@
           "api_key"
         ],
         "title": "RegisterResponse"
+      },
+      "ReportResponse": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email",
+            "description": "The address the report was sent to"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "ReportResponse"
       },
       "Role": {
         "type": "string",

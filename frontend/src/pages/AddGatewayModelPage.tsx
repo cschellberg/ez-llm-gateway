@@ -113,7 +113,7 @@ function AddGatewayModel({ session }: { session: Session }) {
                 <tr key={model.id}>
                   <td>
                     {model.model_name}
-                    {model.status === 'inactive' && <span className="badge">inactive</span>}
+                    {model.status !== 'active' && <span className="badge">{model.status}</span>}
                   </td>
                   <td>{model.model_types.join(', ')}</td>
                   <td className="cost">{formatPrice(model.input_cost)}</td>

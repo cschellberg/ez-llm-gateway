@@ -89,6 +89,8 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
 - **Model types**: `llm_models.model_types` is a JSON list of every output type the model can produce
   (at least one; validated and ordered by `LLMModel`). Assign a new list, never change it in place.
   `input_types` (`text`, always there, `image`, `audio`) is what the model can read.
+  `status` is `active`, `inactive` (retired) or `paused` (temporarily off); code only tests for `active`, so the last
+  two behave alike. It's an `Enum` column: PostgreSQL/MySQL databases need an `ALTER` for a new value, SQLite doesn't.
   In the chat graph and `/chat` response, `model_type` (singular) is the one type being answered with.
 - **LLM models API** (`controllers/llm_models.py`, `techspecs/llm_models_apis.md`):
   `GET /llm-models` (admin) lists all rows by name; `GET /llm-models/active` (any user via
@@ -114,13 +116,15 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   `LLMModel` or `LLMProvider` row. Core/bulk statements bypass these events, so change
   those tables through the ORM. `init_db()` imports the module so the listeners are registered.
 - **Chat state graph** (`graph/`, `controllers/chat.py`, `techspecs/state_graph.md`): LangGraph
-  `START -> classify -> respond -> END`, compiled once in the app lifespan with an `InMemorySaver`
+  `START -> classify -> respond -> END`, with `respond -> fallback -> respond` when a model fails or can't be called:
+  `fallback` picks the next cheapest suitable model not in `queried_models` (also after a model the user named; the user's
+  decision) and raises the `502` with all `errors` when none is left. Compiled once in the app lifespan with an `InMemorySaver`
   (the user's choice: sessions end when the backend stops, so run one worker) and kept on
   `app.state.chat_graph`. Thread id = `user-<id>:<session_id>`. `classify` picks the model (LLM
   classifier for the type, then, among the models whose `model_types` include it, `pricing.cheapest_first` (input cost, then output cost, unknown last), which mirrors `frontend/src/pricing.ts`;
   keep them in sync); `respond` calls it via `ChatOpenAI` with its provider's `external_url` as
   base URL and its key, and adds one `gateway_response` row per call (FK `llm_model_id`, `successful`, `error`, and tokens from `usage_metadata` via `token_counts`, which keeps `output_tokens` and `text_reasoning_output_tokens` disjoint because providers differ on whether output includes reasoning; `record_response` adds it by id so the gateway cache isn't cleared). Chats don't use the database themselves (the user's decision): users, `gateway_models()` and `llm_models_by_name()` (`graph/providers.py`) come from memory and are loaded again after a change, and `push_response()` queues the row for the single `response-writer` thread (`db/response_writer.py`), which the lifespan starts and, on shutdown, stops once the queue is saved. So a row can appear just after the answer; tests call `wait_until_saved()`. The dashboard's counts, errors and cost are summed from those rows for a period (`db/metrics.py`). Nodes raise
-  `ChatError`; unless `keep_query` (the model couldn't be called or failed), the controller rolls the
+  `ChatError`; unless `keep_query` (every suitable model failed), the controller rolls the
   thread back with `update_state`. `model_name` in a request is the user's pick (chat page dropdown) and skips the choice; `model_picked` records it, so the next request without one is classified afresh, while a model the gateway chose is kept. `queried_models` lists every model tried for the last query;
   requery excludes them, and `respond` replaces the old answer only after the new model succeeds. Image, audio and video answers come from `graph/media.py` (Google: Interactions API over httpx; others: OpenAI images/audio endpoints; video only Google), are stored in `<app home>/media/user-<id>/` (`MEDIA_DIR`) and served by `GET /chat/media/{file_name}` to that user only; messages keep just the file name in `response_metadata["media"]`, never the bytes (checkpoints).
 - **Attached files** (`graph/attachments.py`): `POST /chat/files` takes the raw file as the body (so no
@@ -129,11 +133,23 @@ There is no linter configured. Installers: `scripts/install.sh` (bash) and `scri
   called. A model reads images/audio if that type is in its `input_types` (`can_read` in `graph/providers.py`; the user's
   decision, no matching on model names).
   For an image answer without an attached image, the conversation's latest image is sent along.
+- **Email** (`mail.py`): `send_email(to, subject, text, html=None)` sends through the SMTP server in `MAIL_URL`
+  (default Gmail), logging in with `MAIL_API_KEY` (for Gmail, an app password) as `MAIL_FROM` or the user in the
+  URL. TLS is always required. It blocks and raises `MailError`; check
+  `mail_configured()` first, since email is optional. `POST /auth/register` emails the new user's API key in a
+  background task (the user's decision; failures are only logged), and `POST /gateway-models/report`
+  (`report.py`, the dashboard's Send report button) emails the metrics table to the calling admin.
+  `report_scheduler.py` is a thread started in the lifespan that emails the previous day's table (local
+  midnight to midnight) to every active admin at 12:30 am (`REPORT_TIME`),
+  and every hour on the hour emails them one list of the gateway models with more than `MAX_MODEL_INVOCATION_FAILURE`
+  (default 4) failures or a cost above their `llm_models.hourly_cost_limit` in the hour just ended (`check_limits`).
+  The limit only alerts; it doesn't stop the model. Models added without one get `DEFAULT_HOURLY_COST_LIMIT` (1.00). Each worker process would send its own.
 - **API docs**: FastAPI serves Swagger UI at `/docs` and `/openapi.json`. `docs/openapi.json` is a
   committed copy written by `export_openapi.py`; regenerate it whenever endpoints or schemas change.
 - **Installers**: they prompt for the admin email, backend host/port, and the database (default
-  SQLite), and the LLM model and API key. They write `env/.env` with the keys `HOST`, `PORT`,
-  `DATABASE_URL`, `DATABASE_ECHO`, `LLM_MODEL`, `LLM_API_KEY`
+  SQLite), the LLM model and API key, and the mail server URL, key and sender. They write `env/.env` with the keys `HOST`, `PORT`,
+  `DATABASE_URL`, `DATABASE_ECHO`, `LLM_MODEL`, `LLM_API_KEY`, `MAIL_URL`, `MAIL_API_KEY`, `MAIL_FROM`,
+  `MAX_MODEL_INVOCATION_FAILURE` and `DEFAULT_HOURLY_COST_LIMIT` (written as 4 and 1.00 without asking)
   (the admin email is deliberately not stored), then run
   `python -m ez_llm_gateway.install --admin-email <email>` (database + model import + admin) and optionally
   pytest. When adding a setting, update

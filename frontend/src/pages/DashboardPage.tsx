@@ -3,6 +3,7 @@ import {
   errorText,
   listGatewayErrors,
   listGatewayMetrics,
+  sendGatewayReport,
   type GatewayError,
   type GatewayModelMetrics,
   type Period,
@@ -52,6 +53,8 @@ function Dashboard({ session }: { session: Session }) {
   const [errorsModel, setErrorsModel] = useState<string | null>(null)
   const [errors, setErrors] = useState<GatewayError[] | null>(null)
   const [errorsError, setErrorsError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [report, setReport] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const errorsSection = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -101,13 +104,37 @@ function Dashboard({ session }: { session: Session }) {
     setReload((n) => n + 1)
   }
 
+  const sendReport = async () => {
+    if (period === null) return
+    setSending(true)
+    setReport(null)
+    try {
+      const { email } = await sendGatewayReport(session.apiKey, period)
+      setReport({ kind: 'success', text: `Report sent to ${email}.` })
+    } catch (err) {
+      setReport({ kind: 'error', text: errorText(err, 'Sending the report failed.') })
+    } finally {
+      setSending(false)
+    }
+  }
+
   return (
     <section className="card wider">
       <div className="card-header">
         <h1>Dashboard</h1>
-        <button type="button" className="secondary" onClick={refresh} disabled={loading || period === null}>
-          {loading ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={sendReport}
+            disabled={sending || period === null || !metrics?.length}
+          >
+            {sending ? 'Sending…' : 'Send report'}
+          </button>
+          <button type="button" className="secondary" onClick={refresh} disabled={loading || period === null}>
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
       <p className="hint intro">
         Invocations of each gateway model through the chat, from the start date to the end date (your local
@@ -132,6 +159,7 @@ function Dashboard({ session }: { session: Session }) {
       </div>
       {period === null && <Alert kind="error">Choose a start date and an end date that isn’t before it.</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
+      {report && <Alert kind={report.kind}>{report.text}</Alert>}
       {metrics === null && !error && period !== null && <p className="hint">Loading…</p>}
       {period !== null && metrics !== null && metrics.length === 0 && <p className="hint">No models in the gateway yet.</p>}
       {period !== null && metrics !== null && metrics.length > 0 && (

@@ -454,6 +454,11 @@ button.danger:hover:not(:disabled) {
   max-width: 960px;
 }
 
+/* The LLM models table: seven columns and a row of buttons. */
+.card.widest {
+  max-width: 1360px;
+}
+
 .intro {
   margin: -12px 0 16px;
 }

@@ -124,6 +124,32 @@ if [[ -z "$LLM_API_KEY" ]]; then
     echo "No API key entered. Every chat query is treated as text until LLM_API_KEY is set in env/.env." >&2
 fi
 
+# --- Outgoing email -----------------------------------------------------------
+echo
+echo "--- Outgoing email ---"
+echo "The default is Gmail. Its key is an app password, not your normal password; create one at"
+echo "https://myaccount.google.com/apppasswords (the account needs 2-Step Verification)."
+while true; do
+    MAIL_URL="$(ask "Mail server URL" "smtp://smtp.gmail.com:587")"
+    if [[ "$MAIL_URL" =~ ^smtps?://[^[:space:]]+$ ]]; then
+        break
+    fi
+    echo "Please enter a URL such as smtp://host:587 or smtps://host:465." >&2
+done
+MAIL_API_KEY="$(ask_secret "Mail API key (press Enter to skip email)")"
+MAIL_FROM=""
+if [[ -z "$MAIL_API_KEY" ]]; then
+    echo "No mail API key entered. Email is off until MAIL_API_KEY and MAIL_FROM are set in env/.env." >&2
+else
+    while true; do
+        MAIL_FROM="$(ask "Send emails from (for Gmail, the account's address)")"
+        if [[ "$MAIL_FROM" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+            break
+        fi
+        echo "Please enter a valid email address." >&2
+    done
+fi
+
 # --- Write env/.env -----------------------------------------------------------
 mkdir -p "$ENV_DIR"
 if [[ -f "$ENV_FILE" ]]; then
@@ -145,6 +171,15 @@ DATABASE_ECHO=false
 
 LLM_MODEL=$LLM_MODEL
 LLM_API_KEY=$LLM_API_KEY
+
+MAIL_URL=$MAIL_URL
+MAIL_API_KEY=$MAIL_API_KEY
+MAIL_FROM=$MAIL_FROM
+
+# Email the admin when a gateway model fails more often than this in an hour
+MAX_MODEL_INVOCATION_FAILURE=4
+# Hourly cost limit in USD of models added without one; the admin gets an email when a model costs more
+DEFAULT_HOURLY_COST_LIMIT=1.00
 EOF
     echo "Wrote $ENV_FILE"
 fi

@@ -111,6 +111,28 @@ if ([string]::IsNullOrWhiteSpace($LlmApiKey)) {
     Write-Host "No API key entered. Every chat query is treated as text until LLM_API_KEY is set in env\.env."
 }
 
+# --- Outgoing email -----------------------------------------------------------
+Write-Host ""
+Write-Host "--- Outgoing email ---"
+Write-Host "The default is Gmail. Its key is an app password, not your normal password; create one at"
+Write-Host "https://myaccount.google.com/apppasswords (the account needs 2-Step Verification)."
+while ($true) {
+    $MailUrl = Read-Answer "Mail server URL" "smtp://smtp.gmail.com:587"
+    if ($MailUrl -match '^smtps?://\S+$') { break }
+    Write-Host "Please enter a URL such as smtp://host:587 or smtps://host:465."
+}
+$MailApiKey = Read-Secret "Mail API key (press Enter to skip email)"
+$MailFrom = ""
+if ([string]::IsNullOrWhiteSpace($MailApiKey)) {
+    Write-Host "No mail API key entered. Email is off until MAIL_API_KEY and MAIL_FROM are set in env\.env."
+} else {
+    while ($true) {
+        $MailFrom = Read-Answer "Send emails from (for Gmail, the account's address)"
+        if ($MailFrom -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { break }
+        Write-Host "Please enter a valid email address."
+    }
+}
+
 # --- Write env\.env -----------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $EnvDir | Out-Null
 $writeEnv = $true
@@ -129,6 +151,15 @@ DATABASE_ECHO=false
 
 LLM_MODEL=$LlmModel
 LLM_API_KEY=$LlmApiKey
+
+MAIL_URL=$MailUrl
+MAIL_API_KEY=$MailApiKey
+MAIL_FROM=$MailFrom
+
+# Email the admin when a gateway model fails more often than this in an hour
+MAX_MODEL_INVOCATION_FAILURE=4
+# Hourly cost limit in USD of models added without one; the admin gets an email when a model costs more
+DEFAULT_HOURLY_COST_LIMIT=1.00
 "@
     # UTF-8 without BOM so python-dotenv reads the first key correctly
     [IO.File]::WriteAllText($EnvFile, $content, (New-Object System.Text.UTF8Encoding $false))

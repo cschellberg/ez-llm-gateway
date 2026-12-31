@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, DateTime, Double, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
+from ez_llm_gateway.config import get_settings
 from ez_llm_gateway.db.database import Base
 
 
@@ -43,7 +44,8 @@ INPUT_TYPES = (ModelType.TEXT, ModelType.IMAGE, ModelType.AUDIO)
 
 class ModelStatus(str, enum.Enum):
     ACTIVE = "active"
-    INACTIVE = "inactive"
+    INACTIVE = "inactive"  # deprecated or retired
+    PAUSED = "paused"  # temporarily off; the gateway treats it like INACTIVE
 
 
 class LLMProvider(Base):
@@ -84,6 +86,10 @@ class LLMModel(Base):
     )
     # Price of the reasoning ("thinking") tokens, which output_cost doesn't cover.
     text_reason_output_cost: Mapped[float] = mapped_column(Double, default=0.0, server_default="0")
+    # USD per hour; the hourly check alerts the admin when the model's calls cost more (report_scheduler.py).
+    hourly_cost_limit: Mapped[float] = mapped_column(
+        Double, default=lambda: get_settings().default_hourly_cost_limit, server_default="1"
+    )
 
     # Deleting a model also deletes its gateway_response rows (done by the ORM; SQLite doesn't
     # enforce foreign keys by default, ondelete=CASCADE covers PostgreSQL/MySQL).

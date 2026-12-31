@@ -13,7 +13,7 @@ model editor and the admin dashboard.
   localStorage. If the account still has a temporary password (the admin's first login), you are
   sent straight to the change password screen.
 - **Register** (`/register`): email and password (at least 8 characters, entered twice). On success
-  the new API key is shown and stored in localStorage.
+  the new API key is shown and stored in localStorage; the backend also emails it if its mail settings are set.
 - **Change password** (`/change-password`): current (or temporary) password and new password,
   entered twice. The backend verifies the current password before saving the new one.
 
@@ -24,7 +24,7 @@ Signing out (top right) removes the stored API key.
 **Chat** (`/chat-window`, in the header for any signed-in user): type a query in the text box and
 click **Submit** (or press Enter; Shift+Enter adds a new line). The query goes to the backend's
 state graph (`POST /chat`), which picks the cheapest suitable gateway model for the first query and
-keeps using it. To choose the model yourself, pick it in the **Model** dropdown, which lists every model in
+keeps using it. To choose the model yourself, pick it in the **Model** dropdown, which lists every active model in
 the gateway with its types: your queries go to it until you change the dropdown. Back on **Automatic** (the
 default), the gateway classifies your next query and chooses again. The conversation and responses appear in the section above the text box, with the
 model that answered each one. Images, audio and video are shown or played there, with a **Download** link.
@@ -32,7 +32,7 @@ model that answered each one. Images, audio and video are shown or played there,
 model picked in the dropdown or, if none is picked or it has already been asked, the
 cheapest model of the same type that hasn't been queried with it yet; the new answer replaces the
 old one, shows which models were also queried, and the chat keeps using the new model. If a model
-fails, the query stays in the chat (marked "No answer") so you can send it to another model. The backend remembers the conversation until it's restarted, so follow-up questions have
+fails, the gateway tries the next cheapest suitable one by itself; if they all fail, the query stays in the chat (marked "No answer") so you can send it to another model. The backend remembers the conversation until it's restarted, so follow-up questions have
 context. **New chat** starts over with a fresh session (and the dropdown back on **Automatic**). Errors appear in
 red, and the failed query is put back in the text box. Reloading the page also starts a new chat.
 
@@ -67,7 +67,7 @@ Shown in the header as **LLM models** when the admin is signed in. Use it to mai
 models.
 
 - **LLM models** (`/admin/llm-models`): a table of every model in the backend's `llm_models` table
-  (active and inactive) with its types, status, and input, output and reasoning cost per 1M tokens (“—” if unknown), and an **Edit** button per model.
+  (active, inactive and paused) with its types, status, and input, output and reasoning cost per 1M tokens (“—” if unknown), and an **Edit** button per model.
   A **Type** dropdown above the table filters the list to models that can produce text, image, audio or video; it
   starts at **All types**, which shows every model. Next to it, **All models** (the default) and **Active only**
   switch between every model and just the active ones; both filters apply together.
@@ -78,6 +78,11 @@ models.
   **Test** in a row opens a popup: click **Submit** to send the model a very simple query with the API key
   stored for its provider. It shows **Successful** in green or **Unsuccessful** in red with the reason. The
   provider charges for the query. **Close** closes the popup.
+  **Inactivate**, in the row of an active or paused model, sets its status to inactive at once: the gateway no longer
+  chooses it for new chats, and it can't be added to the gateway. If it is already in the gateway it stays there, marked
+  inactive, but it is no longer in the chat's **Model** dropdown. Chats already using it keep it. To activate it again, change its status under **Edit**.
+  **Pause**, in the row of an active model, switches it off for a while: its status becomes paused, which has the same
+  effect as inactive but shows that the model is meant to come back. **Resume** then makes it active again.
   Every row also has a **Delete** button: it asks "Delete permanently?" in the row, and **Yes,
   delete** removes the model from `llm_models` (**Cancel** keeps it). A model that is in the gateway
   must be removed from the gateway first.
@@ -93,6 +98,8 @@ models.
   read under **Input types** (text is always ticked); for attached files, the gateway only chooses models that read them. Input and output
   cost are numbers in USD per 1M tokens (0 for a new model); leave one empty if it's unknown or the model isn't priced
   per token (e.g. per image). Text reasoning output cost is the price of reasoning tokens (0 by default).
+  **Hourly cost limit** is the USD the model may cost in an hour before the admin gets an email; empty means the
+  backend's `DEFAULT_HOURLY_COST_LIMIT`.
   **Save** stores the changes and returns to the list, where a green message confirms it (errors such as a name another model
   already uses appear in red). **Cancel** returns to the list.
 
@@ -120,6 +127,7 @@ cost plus output tokens × output cost plus reasoning tokens × reasoning cost, 
 model's price is unknown). A model with failed invocations has a **View errors** button; it shows the
 model's errors in the period in a table at the bottom, each different message once with its count and when it last
 occurred, closed with **Close**. Everything comes from chat queries (`POST /chat`). **Refresh** reloads the numbers.
+**Send report** emails the table for the chosen period to the signed-in admin; the backend's mail settings must be set.
 
 ## Requirements
 

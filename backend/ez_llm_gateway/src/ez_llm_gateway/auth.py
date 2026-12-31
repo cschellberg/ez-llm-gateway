@@ -51,7 +51,7 @@ def authenticate(session: Session, email: str, password: str) -> User | None:
     return user if verify_password(password, user.hashed_password) else None
 
 
-# --- Temporary password file (admin only, until email sending exists) ---------
+# --- Temporary password file (admin only, not emailed) -----------------------
 
 def temporary_password_file(email: str) -> Path:
     return EMAIL_DIR / f"{email}.txt"

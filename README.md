@@ -28,7 +28,7 @@ The repository has two parts:
 - **Gateway models**: the admin chooses which catalog models the gateway offers. The API key is stored
   once per provider (it is never returned by the API).
 - **Chat**: a LangGraph state graph classifies the query's type, uses the cheapest active gateway
-  model of that type, and keeps the conversation per session. **Submit to another model** asks the
+  model of that type, and keeps the conversation per session. If a model fails, the next cheapest one is tried. **Submit to another model** asks the
   same question again with a model that hasn't answered it yet.
 - **Dashboard**: per gateway model, successful and failed invocations, the errors, and the cost
   (tokens × cost per 1M tokens) between a start and an end date and time, by default
@@ -73,7 +73,7 @@ ez-llm-gateway/
 Requirements: **Python 3.11+** and **Node.js 20.19+ (or 22.12+)**.
 
 **1. Install the backend.** The installer creates a virtual environment, asks for the admin email,
-host and port, database and the LLM key used to classify chat queries, writes `env/.env`, creates
+host and port, database, the LLM key used to classify chat queries and the mail server, writes `env/.env`, creates
 the database, imports the initial LLM models and creates the admin user.
 
 ```bash

@@ -122,6 +122,7 @@ function ChatWindow({ session }: { session: Session }) {
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  // The active gateway models, for the dropdown.
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelsError, setModelsError] = useState<string | null>(null)
   // The gateway model the user picked; '' (the default) lets the gateway choose.
@@ -142,7 +143,7 @@ function ChatWindow({ session }: { session: Session }) {
   useEffect(() => {
     let current = true
     listGatewayModels(session.apiKey)
-      .then((result) => current && setModels(result))
+      .then((result) => current && setModels(result.filter((m) => m.status === 'active')))
       .catch((err: unknown) => current && setModelsError(errorText(err, 'Loading the models failed.')))
     return () => {
       current = false
@@ -189,7 +190,8 @@ function ChatWindow({ session }: { session: Session }) {
     setFiles([])
     try {
       const result = await sendChat(session.apiKey, text, files, id, picked || null)
-      setLastPicked(picked !== '')
+      // If the picked model failed, the gateway answered with one it chose itself.
+      setLastPicked(picked === result.model_name)
       updateLastTurn((turn) => answered(turn, result))
     } catch (err) {
       setError(errorText(err, 'The query failed.'))
@@ -225,7 +227,7 @@ function ChatWindow({ session }: { session: Session }) {
     updateLastTurn((turn) => ({ ...turn, pending: true }))
     try {
       const result = await requeryChat(session.apiKey, sessionId, next)
-      setLastPicked(next !== null)
+      setLastPicked(next === result.model_name)
       updateLastTurn((turn) => answered(turn, result))
     } catch (err) {
       setError(errorText(err, 'Asking another model failed.'))
@@ -326,7 +328,7 @@ function ChatWindow({ session }: { session: Session }) {
                 </p>
               </div>
             ) : (
-              turn.failed && <p className="hint">No answer. Try Submit to another model.</p>
+              turn.failed && <p className="hint">No answer: every suitable model failed. Pick another model and click Submit to another model.</p>
             )}
           </div>
         ))}
@@ -349,13 +351,13 @@ function ChatWindow({ session }: { session: Session }) {
             {models.map((m) => (
               <option key={m.id} value={m.model_name}>
                 {m.model_name} – {m.model_types.join(', ')}
-                {m.status === 'inactive' ? ' (inactive)' : ''}
               </option>
             ))}
           </select>
           <p className="hint" id={`${modelId}-help`}>
             On Automatic, the gateway works out whether you want text, an image, audio or video, then uses the
-            cheapest model for it. Pick a model to send your queries to that one instead.
+            cheapest model for it. Pick a model to send your queries to that one instead. If a model fails, the
+            gateway tries the next cheapest one.
           </p>
           {modelsError && <p className="hint">The model list couldn’t be loaded: {modelsError}</p>}
         </div>

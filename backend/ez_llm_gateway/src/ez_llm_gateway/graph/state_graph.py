@@ -1,6 +1,9 @@
 """The chat state graph: classify the query, pick a gateway model, answer with it.
 
     START -> classify -> respond -> END
+                          |  ^
+                (failed)  v  |
+                        fallback
 
 - classify: on the first query of a session (or when the session's model is gone), an LLM
   decides the query's type (text, image, audio, video); the cheapest active gateway model that
@@ -16,6 +19,9 @@
   through its provider's OpenAI-compatible endpoint; for image, audio and video, generates a file
   (graph/media.py) that the answer refers to. Either way it pushes the outcome to
   the thread that saves it in gateway_response (db/response_writer.py).
+- fallback: when the model failed or can't be called, picks the next one for respond: the cheapest active
+  model of the same type that can read the files and hasn't been queried with this question yet. This also
+  applies to a model the user picked. Only when none is left does the request fail.
 
 State is checkpointed per thread (one thread per user session), so the conversation and the
 chosen model survive between requests. The checkpoints are in memory: a restart clears them.
@@ -60,7 +66,7 @@ CLASSIFIER_TIMEOUT_SECONDS = 30
 class ChatError(Exception):
     """A chat request that can't be completed; status_code is the HTTP status to return.
 
-    keep_query is True only when the chosen model was actually called and failed: the query then
+    keep_query is True only when every suitable model failed or couldn't be called: the query then
     stays in the session so it can be requeried with another model. Otherwise the caller rolls
     the session back to how it was before the request.
     """
@@ -79,6 +85,7 @@ class ChatState(TypedDict, total=False):
     model_picked: bool  # model_name was named by the user, not chosen by the gateway
     # Every model queried (answered or failed) for the session's last query; reset by a new query.
     queried_models: list[str]
+    errors: list[str]  # why the models tried in this request failed; emptied when one answers
     # Per-request inputs (overwritten by every request):
     requested_model: str | None  # answer with this gateway model
     requery: bool  # answer the last question again with a different model
@@ -331,7 +338,7 @@ def classify(state: ChatState) -> dict:
     messages = state.get("messages", [])
     requested = state.get("requested_model")
     current = state.get("model_name")
-    updates: dict = {}
+    updates: dict = {"errors": []}
     model_type = state.get("model_type")  # the session's type so far
     files = attached_files(_last_query_message(messages))
 
@@ -393,19 +400,12 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
         raise ChatError(409, f"{model_name} is no longer in the gateway.")
     provider = gateway_model.llm_model.provider
     base_url, api_key = provider.external_url, provider.api_key
-    # In both cases the query stays in the session (keep_query) so another model can be tried.
-    if not base_url:
-        raise ChatError(
-            502,
-            f"{model_name} can't be called: no external URL is stored for its provider {provider.provider_name}.",
-            keep_query=True,
-        )
-    if not api_key:
-        raise ChatError(
-            502,
-            f"{model_name} can't be called: no API key is stored for its provider {provider.provider_name}.",
-            keep_query=True,
-        )
+    errors = state.get("errors") or []
+    missing = "external URL" if not base_url else "API key" if not api_key else None
+    if missing:
+        detail = f"{model_name} can't be called: no {missing} is stored for its provider {provider.provider_name}."
+        logger.warning(detail)
+        return {"errors": [*errors, detail]}
 
     messages = state["messages"]
     # A requery answers the last question again: leave the old answer out of the prompt.
@@ -435,7 +435,7 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
         push_response(gateway_model.llm_model_id, successful=False, error=short)
         logger.warning("Gateway model %s failed: %s", model_name, short)
         detail = f"{model_name} failed: {short}" if short else f"{model_name} failed."
-        raise ChatError(502, detail, keep_query=True) from None
+        return {"errors": [*errors, detail]}
     push_response(
         gateway_model.llm_model_id,
         successful=True,
@@ -444,7 +444,25 @@ def respond(state: ChatState, config: RunnableConfig) -> dict:
 
     answer.response_metadata["gateway_model"] = model_name
     # On a requery the new answer replaces the old one only now that it succeeded.
-    return {"messages": [RemoveMessage(id=old_answer.id), answer] if old_answer else [answer]}
+    return {"messages": [RemoveMessage(id=old_answer.id), answer] if old_answer else [answer], "errors": []}
+
+
+def fallback(state: ChatState) -> dict:
+    """Choose the next model after one failed. The answer's type stays the same."""
+    model_type, queried = state["model_type"], state["queried_models"]
+    chosen = _choose(gateway_models(), model_type, state["messages"], exclude=queried)
+    if chosen is None:
+        errors = state["errors"]
+        # The query stays in the session, so that it can still be sent to a model of the user's choice.
+        prefix = f"All {len(errors)} models tried failed. " if len(errors) > 1 else ""
+        raise ChatError(502, prefix + " ".join(errors), keep_query=True)
+    name = chosen.llm_model.model_name
+    logger.info("Trying %s next", name)
+    return {"model_name": name, "model_picked": False, "queried_models": [*queried, name]}
+
+
+def _after_respond(state: ChatState) -> str:
+    return "fallback" if state.get("errors") else END
 
 
 def build_chat_graph(checkpointer: BaseCheckpointSaver):
@@ -453,5 +471,8 @@ def build_chat_graph(checkpointer: BaseCheckpointSaver):
     builder.add_node("respond", respond)
     builder.add_edge(START, "classify")
     builder.add_edge("classify", "respond")
-    builder.add_edge("respond", END)
-    return builder.compile(checkpointer=checkpointer)
+    builder.add_node("fallback", fallback)
+    builder.add_conditional_edges("respond", _after_respond, ["fallback", END])
+    builder.add_edge("fallback", "respond")
+    # Each failed model takes two steps; the loop ends by itself, since no model is tried twice.
+    return builder.compile(checkpointer=checkpointer).with_config(recursion_limit=1000)

@@ -43,6 +43,10 @@ def admin_exists(session: Session) -> bool:
     return session.scalar(select(User.id).where(User.role == Role.ADMIN).limit(1)) is not None
 
 
+def active_admin_emails(session: Session) -> list[str]:
+    return list(session.scalars(select(User.email).where(User.role == Role.ADMIN, User.is_active)))
+
+
 def create_user(
     session: Session,
     *,

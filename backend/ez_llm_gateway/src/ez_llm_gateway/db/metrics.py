@@ -102,6 +102,7 @@ def list_gateway_metrics(session: Session, start: datetime, end: datetime) -> li
             "model_name": row.LLMModel.model_name,
             "successful_invocations": row.successful or 0,
             "failed_invocations": row.failed or 0,
+            "hourly_cost_limit": row.LLMModel.hourly_cost_limit,
             "cost": _cost(
                 (row.input_tokens, row.LLMModel.input_cost),
                 (row.output_tokens, row.LLMModel.output_cost),

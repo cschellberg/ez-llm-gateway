@@ -17,7 +17,9 @@ from ez_llm_gateway.db.gateway_models import (
     to_listing,
 )
 from ez_llm_gateway.db.metrics import list_gateway_errors, list_gateway_metrics
-from ez_llm_gateway.db.models import ModelStatus
+from ez_llm_gateway.db.models import ModelStatus, User
+from ez_llm_gateway.mail import MailError, mail_configured
+from ez_llm_gateway.report import send_report
 
 router = APIRouter(prefix="/gateway-models", tags=["gateway models"])
 
@@ -40,9 +42,10 @@ class GatewayModelResponse(BaseModel):
     input_cost: float | None
     output_cost: float | None
     text_reason_output_cost: float
+    hourly_cost_limit: float
     model_types: list[Literal["text", "image", "audio", "video"]]
     input_types: list[Literal["text", "image", "audio"]]
-    status: Literal["active", "inactive"]
+    status: Literal["active", "inactive", "paused"]
 
 
 @router.get("", response_model=list[GatewayModelResponse], dependencies=[Depends(get_current_user)])
@@ -97,6 +100,29 @@ def list_metrics(
 ) -> list[dict]:
     """Successful and failed invocations and the cost of every gateway model in a period (for the dashboard)."""
     return list_gateway_metrics(session, *period)
+
+
+class ReportResponse(BaseModel):
+    email: str = Field(description="The address the report was sent to")
+
+
+@router.post("/report", response_model=ReportResponse)
+def email_report(
+    period: tuple[datetime, datetime] = Depends(_period),
+    admin: User = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> ReportResponse:
+    """Email the dashboard's table for a period to the admin who asks for it. Times are shown in the offset given."""
+    if not mail_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email is not set up. Set MAIL_API_KEY and MAIL_FROM in env/.env and restart the backend.",
+        )
+    try:
+        send_report(admin.email, list_gateway_metrics(session, *period), *period)
+    except MailError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return ReportResponse(email=admin.email)
 
 
 @router.get(

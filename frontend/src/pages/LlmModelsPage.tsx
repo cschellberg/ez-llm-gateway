@@ -6,7 +6,9 @@ import {
   importLlmModels,
   listLlmModels,
   MODEL_TYPES,
+  setLlmModelStatus,
   type ModelInfo,
+  type ModelStatus,
   type ModelType,
 } from '../api.ts'
 import { Alert } from '../components.tsx'
@@ -15,6 +17,12 @@ import { formatPrice } from '../pricing.ts'
 import type { Session } from '../session.ts'
 import { AdminOnly } from './admin.tsx'
 import { TestModelDialog } from './TestModelDialog.tsx'
+
+const STATUS_MESSAGES: Record<ModelStatus, string> = {
+  active: 'is active again.',
+  paused: 'is now paused. Use Resume to activate it again.',
+  inactive: 'is now inactive. To activate it again, use Edit.',
+}
 
 export function LlmModelsPage() {
   return <AdminOnly title="LLM models">{(session) => <LlmModelsList session={session} />}</AdminOnly>
@@ -27,6 +35,8 @@ function LlmModelsList({ session }: { session: Session }) {
   // Delete takes two clicks: the first asks for confirmation in place of the buttons.
   const [confirming, setConfirming] = useState<number | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
+  // The status change being saved.
+  const [changing, setChanging] = useState<{ id: number; status: ModelStatus } | null>(null)
   // The model whose test popup is open.
   const [testing, setTesting] = useState<ModelInfo | null>(null)
   const [exporting, setExporting] = useState(false)
@@ -70,6 +80,21 @@ function LlmModelsList({ session }: { session: Session }) {
     }
   }
 
+  const changeStatus = async (model: ModelInfo, status: ModelStatus) => {
+    setError(null)
+    setMessage(null)
+    setChanging({ id: model.id, status })
+    try {
+      const updated = await setLlmModelStatus(session.apiKey, model.id, status)
+      setModels((current) => current?.map((m) => (m.id === updated.id ? updated : m)) ?? null)
+      setMessage(`${updated.model_name} ${STATUS_MESSAGES[status]}`)
+    } catch (err) {
+      setError(errorText(err, `Changing the status of ${model.model_name} failed.`))
+    } finally {
+      setChanging(null)
+    }
+  }
+
   const exportModels = async () => {
     setError(null)
     setMessage(null)
@@ -100,8 +125,20 @@ function LlmModelsList({ session }: { session: Session }) {
     }
   }
 
+  const statusButton = (model: ModelInfo, status: ModelStatus, label: string, busyLabel: string) => (
+    <button
+      type="button"
+      className="secondary"
+      disabled={changing !== null || importing}
+      aria-label={`${label} ${model.model_name}`}
+      onClick={() => void changeStatus(model, status)}
+    >
+      {changing?.id === model.id && changing.status === status ? busyLabel : label}
+    </button>
+  )
+
   return (
-    <section className="card wider">
+    <section className="card widest">
       <div className="card-header">
         <h1>LLM models</h1>
         <span className="row-actions">
@@ -140,7 +177,8 @@ function LlmModelsList({ session }: { session: Session }) {
       <p className="hint intro">
         The models available to the gateway (the backend fills an empty list from llm_models.json). Use
         Add model to enter a new one, Edit to correct one, Duplicate
-        to add a new one starting from its values, Test to try one, and Delete to remove one. Export saves all models,
+        to add a new one starting from its values, Test to try one, Pause to stop the
+        gateway from choosing one until you click Resume, Inactivate to retire one, and Delete to remove one. Export saves all models,
         whatever the filters show, to a JSON file on the server. Import reads such a file from your computer: new
         models are added, and models with the same name are updated.
       </p>
@@ -210,7 +248,7 @@ function LlmModelsList({ session }: { session: Session }) {
             <tbody>
               {shown.map((model) => (
                 <tr key={model.id}>
-                  <td>{model.model_name}</td>
+                  <td className="nowrap">{model.model_name}</td>
                   <td>{model.model_types.join(', ')}</td>
                   <td>
                     <span className={model.status === 'active' ? 'status-active' : 'badge'}>{model.status}</span>
@@ -242,6 +280,10 @@ function LlmModelsList({ session }: { session: Session }) {
                       </span>
                     ) : (
                       <span className="row-actions">
+                        {model.status === 'active' && statusButton(model, 'paused', 'Pause', 'Pausing…')}
+                        {model.status === 'paused' && statusButton(model, 'active', 'Resume', 'Resuming…')}
+                        {model.status !== 'inactive' &&
+                          statusButton(model, 'inactive', 'Inactivate', 'Inactivating…')}
                         <button
                           type="button"
                           className="secondary"

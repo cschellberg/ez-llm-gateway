@@ -26,7 +26,8 @@ El repositorio tiene dos partes:
 - **Modelos de la pasarela**: el administrador elige qué modelos del catálogo ofrece la pasarela. La
   clave de API se guarda una vez por proveedor (la API nunca la devuelve).
 - **Chat**: un grafo de estados de LangGraph clasifica el tipo de la consulta, usa el modelo activo
-  más barato de ese tipo que haya en la pasarela y mantiene la conversación por sesión. **Submit to
+  más barato de ese tipo que haya en la pasarela y mantiene la conversación por sesión. Si un modelo
+  falla, se prueba el siguiente más barato. **Submit to
   another model** (enviar a otro modelo) repite la misma pregunta con un modelo que aún no la haya
   respondido.
 - **Panel de control**: por cada modelo de la pasarela, las invocaciones correctas y fallidas, los
@@ -72,8 +73,8 @@ ez-llm-gateway/
 Requisitos: **Python 3.11+** y **Node.js 20.19+ (o 22.12+)**.
 
 **1. Instale el backend.** El instalador crea un entorno virtual; pide el correo electrónico del
-administrador, el host y el puerto, la base de datos y la clave del LLM que se usa para clasificar las
-consultas del chat; escribe `env/.env`; crea la base de datos; importa los modelos LLM iniciales y crea
+administrador, el host y el puerto, la base de datos, la clave del LLM que se usa para clasificar las
+consultas del chat y el servidor de correo; escribe `env/.env`; crea la base de datos; importa los modelos LLM iniciales y crea
 el usuario administrador.
 
 ```bash
